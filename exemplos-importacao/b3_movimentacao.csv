@@ -1,0 +1,8 @@
+Entrada/Saída;Data;Movimentação;Produto;Instituição;Quantidade;Preço unitário;Valor da Operação
+Credito;07/03/2027;Dividendo;PETR4 - PETROBRAS PN N2;XP;200;0,25;50,00
+Credito;07/03/2027;Juros Sobre Capital Próprio;ITUB4 - ITAU UNIBANCO HOLDING S.A.;XP;330;0,05;16,50
+Credito;02/03/2027;Transferência - Liquidação;WEGE3 - WEG S.A.;XP;20;42,50;850,00
+Debito;03/03/2027;Transferência - Liquidação;BOVA11 - ISHARES IBOVESPA FUNDO DE ÍNDICE;XP;10;128,00;1.280,00
+Credito;04/03/2027;Bonificação em Ativos;PETR4 - PETROBRAS PN N2;XP;5;-;-
+Credito;05/03/2027;Rendimento;HGLG11 - CSHG LOGISTICA FI IMOB;XP;130;1,10;143,00
+Credito;06/03/2027;Rendimento;KNRI11 - KINEA RENDA;XP;10;1,00;10,00

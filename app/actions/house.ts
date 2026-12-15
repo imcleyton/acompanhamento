@@ -1,0 +1,105 @@
+"use server";
+
+// Ações de quem está logado sobre a casa: perfil, cor do sistema, acesso da outra pessoa e metas.
+// Cada uma confere os dados de novo no servidor e depois grava com a sessão da pessoa, então o banco (RLS) decide por último.
+
+import { configurable, defaultMatrix, levels, type Configurable, type Level } from "@/lib/access";
+import { cleanProfile, isStoredPhoto, palette, validateProfile, avatarColors, type AccentId, type ProfileData } from "@/lib/profile";
+import { checkSettings, fields, type FieldId, type Settings } from "@/lib/settings";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { profileUpdate, settingsUpdate } from "@/lib/supabase/mappers";
+import { createClient } from "@/lib/supabase/server";
+import { getSessionUser } from "@/lib/supabase/session";
+
+export type ActionResult = { ok: true } | { ok: false; error: string };
+const fail = (error: string): ActionResult => ({ ok: false, error });
+const NOT_ALLOWED = "Você não tem permissão para fazer essa mudança.";
+const TRY_AGAIN = "Não consegui salvar agora. Tente de novo em instantes.";
+
+async function whoAmI() {
+  if (!isSupabaseConfigured()) return null;
+  const me = await getSessionUser();
+  return me && me.houseId && me.role ? me : null;
+}
+
+export async function saveProfile(input: ProfileData): Promise<ActionResult> {
+  const me = await whoAmI();
+  if (!me) return fail(NOT_ALLOWED);
+  const p = cleanProfile(input);
+  if (Object.keys(validateProfile(p)).length > 0) return fail("Confira o nome, o apelido e a frase.");
+  if (!avatarColors.some((c) => c.id === p.color)) return fail("Escolha uma das cores da lista.");
+  if (p.photo !== null && !isStoredPhoto(p.photo)) return fail("A foto não está no formato esperado. Escolha outra.");
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("profiles").update(profileUpdate(p)).eq("id", me.id).select("id");
+  if (error || !data || data.length === 0) return fail(TRY_AGAIN);
+  return { ok: true };
+}
+
+export async function saveAccent(accent: AccentId): Promise<ActionResult> {
+  const me = await whoAmI();
+  if (!me) return fail(NOT_ALLOWED);
+  if (!palette.some((c) => c.id === accent)) return fail("Escolha uma das cores da lista.");
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("profiles").update({ accent }).eq("id", me.id).select("id");
+  if (error || !data || data.length === 0) return fail(TRY_AGAIN);
+  return { ok: true };
+}
+
+/** O id da outra pessoa da casa (quem não cuida dela), se a conta já existe. */
+async function memberId(): Promise<string | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("profiles").select("id").eq("role", "member").limit(1).maybeSingle();
+  return (data?.id as string | undefined) ?? null;
+}
+
+const NO_GUEST = `A conta da outra pessoa ainda não foi criada no Supabase. Até lá vale o acesso padrão.`;
+
+export async function setAccessLevel(screen: Configurable, level: Level): Promise<ActionResult> {
+  const me = await whoAmI();
+  if (!me || me.role !== "keeper") return fail(NOT_ALLOWED);
+  if (!(configurable as readonly string[]).includes(screen) || !levels.includes(level)) return fail("Escolha um nível da lista.");
+  const id = await memberId();
+  if (!id) return fail(NO_GUEST);
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("access_levels").update({ level }).eq("member_id", id).eq("screen", screen).select("screen");
+  if (error || !data || data.length === 0) return fail(TRY_AGAIN);
+  return { ok: true };
+}
+
+export async function resetAccess(): Promise<ActionResult> {
+  const me = await whoAmI();
+  if (!me || me.role !== "keeper") return fail(NOT_ALLOWED);
+  const id = await memberId();
+  if (!id) return fail(NO_GUEST);
+  const supabase = await createClient();
+  for (const screen of configurable) {
+    const { data, error } = await supabase
+      .from("access_levels")
+      .update({ level: defaultMatrix[screen] })
+      .eq("member_id", id)
+      .eq("screen", screen)
+      .select("screen");
+    if (error || !data || data.length === 0) return fail(TRY_AGAIN);
+  }
+  return { ok: true };
+}
+
+export type SaveSettingsResult = { ok: true; settings: Settings } | { ok: false; error: string; errors?: Partial<Record<FieldId, string>> };
+
+/** Salva as metas da casa. O que chega é o texto digitado: é conferido aqui, igual à tela, antes de gravar. */
+export async function saveSettings(raw: Record<FieldId, string>): Promise<SaveSettingsResult> {
+  const me = await whoAmI();
+  if (!me || me.role !== "keeper") return { ok: false, error: NOT_ALLOWED };
+  const text = Object.fromEntries(fields.map((f) => [f.id, typeof raw?.[f.id] === "string" ? raw[f.id] : ""])) as Record<FieldId, string>;
+  const { errors, values } = checkSettings(text);
+  if (Object.keys(errors).length > 0) return { ok: false, error: "Confira os campos marcados.", errors };
+  const next = values as Settings;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("house_settings")
+    .update(settingsUpdate(next))
+    .eq("house_id", me.houseId as string)
+    .select("house_id");
+  if (error || !data || data.length === 0) return { ok: false, error: TRY_AGAIN };
+  return { ok: true, settings: next };
+}

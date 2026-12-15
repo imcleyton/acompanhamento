@@ -1,0 +1,130 @@
+// Ponto único de acesso aos dados.
+// Hoje devolve os dados de exemplo de lib/mock.ts. Na fase do banco, cada
+// função passa a consultar o Supabase, e as telas continuam como estão.
+
+import { buildParcelas } from "./finance";
+import { buildMovimentos } from "./invest";
+import * as mock from "./mock";
+import * as investMock from "./mock-invest";
+import * as tradingMock from "./mock-trading";
+import { reserveAt } from "./wealth";
+import { isVisibleTo, sumHours } from "./tasks";
+import type { Person } from "./mock";
+import { withAgenda } from "./initiatives";
+import { isSupabaseConfigured } from "./supabase/config";
+
+export async function getProfile() {
+  return mock.profile;
+}
+/**
+ * Vale para quem usa e também para quem logou de verdade. Na prévia ("Ver como"), o que a pessoa da prévia veria só aparece
+ * se quem logou também puder ver: o que é pessoal de um nunca chega ao outro, nem na prévia.
+ */
+const seenBy = (item: { owner: Person; shared: boolean }, viewer: Person) =>
+  isVisibleTo(item, viewer) && isVisibleTo(item, mock.profile.name);
+/** As metas e referências da casa: do banco quando o Supabase está ligado, e os valores de exemplo sem ele. */
+export async function getSettings() {
+  if (isSupabaseConfigured()) return (await import("./supabase/house")).readSettings();
+  return mock.settings;
+}
+/** Meses de faturamento já fechados na revisão mensal, com o valor guardado. */
+export async function getClosings() {
+  return mock.monthClosings;
+}
+/**
+ * Iniciativas que a pessoa logada pode ver, como foram guardadas: em cada meta, `current` é só o que foi feito fora da Agenda.
+ * É o que o estado compartilhado da Agenda e das Iniciativas recebe. A regra de quem vê é a mesma das tarefas da agenda:
+ * o dono sempre vê, e a outra pessoa só quando é compartilhada. No Supabase vira política de acesso (RLS).
+ */
+export async function getInitiativesBase(viewer: Person = mock.profile.name) {
+  return mock.initiatives.filter((i) => seenBy(i, viewer));
+}
+/**
+ * As mesmas iniciativas com o que a Agenda somou em cada meta (concluir uma tarefa ligada soma na meta). É o que as telas
+ * calculadas no servidor (Painel e Revisões) leem, para os números baterem com a Agenda.
+ */
+export async function getInitiatives(viewer: Person = mock.profile.name) {
+  const [list, tasks, today] = await Promise.all([getInitiativesBase(viewer), getTasks(viewer), getToday()]);
+  return withAgenda(list, tasks, today);
+}
+/** As prioridades da semana são da revisão semanal de cada pessoa; só há as do Cleyton. */
+export async function getPriorities(viewer: Person = mock.profile.name) {
+  return viewer === mock.profile.name ? mock.priorities : [];
+}
+/** A semana do Painel com as tarefas de quem está usando. */
+export async function getWeek(viewer: Person = mock.profile.name) {
+  return mock.weekOf(viewer);
+}
+export async function getToday() {
+  return mock.today;
+}
+/**
+ * Tarefas que a pessoa logada pode ver. A regra de visibilidade fica aqui, no servidor:
+ * a tarefa pessoal de outra pessoa nunca chega à tela. Com o Supabase, a mesma regra
+ * vira política de acesso (RLS) no banco.
+ */
+export async function getTasks(viewer: Person = mock.profile.name) {
+  return mock.tasks.filter((t) => seenBy(t, viewer));
+}
+/** As revisões são só de quem as escreveu. */
+export async function getReviews(viewer: Person = mock.profile.name) {
+  return mock.reviews.filter((r) => r.author === viewer);
+}
+/**
+ * A reserva de emergência: o valor de mercado dos ativos de propósito Reserva (Tesouro e outros) mais aportes sem ativo ligado.
+ * Painel, Finanças, Patrimônio e Investimentos mostram sempre o mesmo número.
+ */
+export async function getReserve() {
+  const parcelas = buildParcelas(mock.finance);
+  const carteira = {
+    ativos: investMock.ativos,
+    movimentos: buildMovimentos(parcelas, investMock.ativos, investMock.movimentos),
+  };
+  const cents = reserveAt(parcelas, carteira, mock.today, mock.today);
+  return { target: mock.reserve.target, months: mock.reserve.months, current: cents / 100 };
+}
+/** Ativos, movimentos lançados (sem os que vêm de Finanças), meta de aporte e consulta de ativos. */
+export async function getInvestimentos() {
+  return {
+    ativos: investMock.ativos,
+    movimentos: investMock.movimentos,
+    goal: investMock.investGoal,
+    catalog: investMock.catalog,
+    watchlist: investMock.watchlist,
+  };
+}
+/**
+ * Diário de trading: lançamentos, custos da mesa, saques, anotações do dia e ajustes. É só do Cleyton: no Supabase vira política
+ * de acesso (RLS) que nega a leitura para qualquer outra pessoa.
+ */
+export async function getTrading() {
+  const settings = await getSettings();
+  return {
+    lancs: tradingMock.lancs,
+    custos: tradingMock.custos,
+    saques: tradingMock.saques,
+    notes: tradingMock.dayNotes,
+    mesa: tradingMock.mesaSettings,
+    rates: tradingMock.rates,
+    defaultRate: settings.usdBrl,
+    taxRef: settings.taxRef,
+  };
+}
+/** Bens da casa, com valor de compra e a taxa fixa de depreciação ou valorização. */
+export async function getBens() {
+  return mock.bens;
+}
+/**
+ * Contas, cartões e financiamentos da casa. Nesta tela os dois veem tudo: a decisão do casal foi abrir
+ * o financeiro, então não há filtro de visibilidade aqui (no Supabase, a política de acesso é a da casa).
+ */
+export async function getFinance() {
+  return mock.finance;
+}
+
+// ---------- Cálculos (um lugar só para cada regra) ----------
+
+/** Horas planejadas e feitas por pilar em uma semana. */
+export function hoursByPillar(week: mock.Day[]) {
+  return sumHours(week.flatMap((day) => day.activities));
+}

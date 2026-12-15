@@ -237,13 +237,22 @@ export default async function Painel() {
                 </Link>
               }
             />
-            <div className="mb-5 flex items-center gap-4">
-              <Ring value={trimestre} size={96} caption="do trimestre" />
-              <p className="text-sm text-body">
-                dos épicos com prazo no {profile.quarterLabel.replace("trimestre", "tri")}, pela prioridade de cada iniciativa. O progresso
-                de cada uma conta todos os épicos, mesmo os de prazo mais distante.
+            {doTrimestre.length === 0 ? (
+              <p className="text-body" data-empty-quarter>
+                Nenhuma iniciativa com épico no {profile.quarterLabel.replace("trimestre", "tri")}.{" "}
+                <Link href="/objetivos" className="text-accent hover:underline">
+                  Criar uma iniciativa
+                </Link>
               </p>
-            </div>
+            ) : (
+              <div className="mb-5 flex items-center gap-4">
+                <Ring value={trimestre} size={96} caption="do trimestre" />
+                <p className="text-sm text-body">
+                  dos épicos com prazo no {profile.quarterLabel.replace("trimestre", "tri")}, pela prioridade de cada iniciativa. O
+                  progresso de cada uma conta todos os épicos, mesmo os de prazo mais distante.
+                </p>
+              </div>
+            )}
             <ul className="space-y-5">
               {doTrimestre.map((i) => (
                 <li key={i.id}>
@@ -328,11 +337,15 @@ export default async function Painel() {
               ))}
             </ul>
             <p className="label mb-2 mt-5">Prioridades</p>
-            <ol className="list-decimal space-y-2 pl-5 text-ink marker:text-muted">
-              {priorities.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ol>
+            {priorities.length === 0 ? (
+              <p className="text-sm text-body">Nenhuma ainda. Elas saem da revisão semanal.</p>
+            ) : (
+              <ol className="list-decimal space-y-2 pl-5 text-ink marker:text-muted">
+                {priorities.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ol>
+            )}
             <p className="mt-5 text-sm text-body" data-checkin>
               Próxima revisão:{" "}
               <Link href="/revisoes" className="text-accent hover:underline">

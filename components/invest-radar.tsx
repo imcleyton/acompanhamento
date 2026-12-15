@@ -38,6 +38,19 @@ export function RadarTab({
   const watched = catalog.filter((c) => watch.includes(c.ticker));
   const others = catalog.filter((c) => !watch.includes(c.ticker));
 
+  // Sem papéis para consultar (produção, antes da cotação automática), a tela não finge que há mercado.
+  if (catalog.length === 0) {
+    return (
+      <Card>
+        <CardTitle title="Radar" hint="fora da carteira" />
+        <p className="text-body" data-radar-empty>
+          A consulta de ativos fora da carteira e os preços automáticos entram com a cotação automática. Até lá, cadastre os ativos que você
+          já tem em Novo lançamento e informe o preço.
+        </p>
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="card !p-4 sm:!p-5">

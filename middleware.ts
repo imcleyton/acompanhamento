@@ -14,12 +14,17 @@ function redirectTo(request: NextRequest, from: NextResponse, path: string) {
   return to;
 }
 
+/** Telas que abrem sem login: entrar, pedir a recuperação da senha e a volta do link do e-mail. */
+const publicPaths = ["/login", "/esqueci-senha", "/auth/callback"];
+/** Telas só para quem ainda não entrou: quem já está logado vai para o Painel. */
+const guestOnly = ["/login", "/esqueci-senha"];
+
 export async function middleware(request: NextRequest) {
   if (!isSupabaseConfigured()) return NextResponse.next();
   const { response, user } = await updateSession(request);
   const path = request.nextUrl.pathname;
-  if (!user && path !== "/login") return redirectTo(request, response, "/login");
-  if (user && path === "/login") return redirectTo(request, response, "/");
+  if (!user && !publicPaths.includes(path)) return redirectTo(request, response, "/login");
+  if (user && guestOnly.includes(path)) return redirectTo(request, response, "/");
   return response;
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { signIn, type LoginState } from "@/app/login/actions";
 import { Field } from "./dialog";
@@ -26,6 +27,9 @@ export function LoginForm() {
       <button type="submit" className="capsule capsule-action mt-2 !h-11 w-full" disabled={pending}>
         {pending ? "Entrando…" : "Entrar"}
       </button>
+      <Link href="/esqueci-senha" className="text-center text-accent hover:underline">
+        Esqueci minha senha
+      </Link>
     </form>
   );
 }

@@ -23,7 +23,7 @@ export default async function Configuracoes() {
 
   return (
     <>
-      <PageHeader title="Configurações" subtitle="Aparência, metas, acesso, avisos e convites" />
+      <PageHeader title="Configurações" subtitle="Aparência, metas, acesso, avisos e convites" saves />
 
       <div className="grid grid-cols-12 items-start gap-4">
         <Card className="col-span-12 lg:col-span-6" data-theme-card>

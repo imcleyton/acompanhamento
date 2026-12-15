@@ -17,7 +17,7 @@ export default function LoginPage() {
       <section className="card" aria-label="Entrar">
         <LoginForm />
       </section>
-      <p className="label">Acesso só por convite. Para criar ou trocar a senha, fale com quem cuida da casa.</p>
+      <p className="label">Acesso só por convite. Para criar a sua conta, fale com quem cuida da casa.</p>
     </main>
   );
 }

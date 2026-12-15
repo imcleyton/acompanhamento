@@ -355,7 +355,16 @@ export function InitiativesView() {
 
       {view === "iniciativas" ? (
         listed.length === 0 ? (
-          <Empty dirty={dirty} onReset={reset} text="Nenhuma iniciativa com esses filtros." create={() => setDlg({ kind: "initiative" })} />
+          <Empty
+            dirty={dirty}
+            onReset={reset}
+            text={
+              items.length === 0
+                ? "Você ainda não tem iniciativas. Crie a primeira para começar o ano."
+                : "Nenhuma iniciativa com esses filtros."
+            }
+            create={() => setDlg({ kind: "initiative" })}
+          />
         ) : (
           <div className="space-y-4">
             {listed.map((i) => (
@@ -372,7 +381,14 @@ export function InitiativesView() {
           </div>
         )
       ) : epicRows.length === 0 ? (
-        <Empty dirty={dirty} onReset={reset} text="Nenhum épico com prazo neste período." create={() => setDlg({ kind: "initiative" })} />
+        <Empty
+          dirty={dirty}
+          onReset={reset}
+          text={
+            items.length === 0 ? "Você ainda não tem iniciativas, então não há épicos com prazo." : "Nenhum épico com prazo neste período."
+          }
+          create={() => setDlg({ kind: "initiative" })}
+        />
       ) : (
         <EpicsByDeadline rows={epicRows} today={today} showOwner={owner === "Todos" || owner === "meus"} />
       )}

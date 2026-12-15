@@ -1,6 +1,7 @@
 // Ponto único de acesso aos dados.
-// Hoje devolve os dados de exemplo de lib/mock.ts. Na fase do banco, cada
-// função passa a consultar o Supabase, e as telas continuam como estão.
+// Sem o Supabase ligado (modo de exemplo), devolve os dados de lib/mock*.ts. Com o Supabase ligado (produção), nunca devolve
+// dado de exemplo: o que ainda não foi ligado ao banco vem vazio, com a data de hoje. À medida que cada tela é ligada ao banco,
+// a função dela passa a consultar o Supabase, e as telas continuam como estão.
 
 import { buildParcelas } from "./finance";
 import { buildMovimentos } from "./invest";
@@ -12,8 +13,13 @@ import { isVisibleTo, sumHours } from "./tasks";
 import type { Person } from "./mock";
 import { withAgenda } from "./initiatives";
 import { isSupabaseConfigured } from "./supabase/config";
+import { defaultMesa, emptyFinance, periodLabels, systemToday, weekFor } from "./live";
+
+/** Banco ligado: produção, sem nenhum dado de exemplo. */
+const live = () => isSupabaseConfigured();
 
 export async function getProfile() {
+  if (live()) return { name: mock.profile.name, ...periodLabels(await getToday()) };
   return mock.profile;
 }
 /**
@@ -29,6 +35,7 @@ export async function getSettings() {
 }
 /** Meses de faturamento já fechados na revisão mensal, com o valor guardado. */
 export async function getClosings() {
+  if (live()) return [];
   return mock.monthClosings;
 }
 /**
@@ -37,6 +44,7 @@ export async function getClosings() {
  * o dono sempre vê, e a outra pessoa só quando é compartilhada. No Supabase vira política de acesso (RLS).
  */
 export async function getInitiativesBase(viewer: Person = mock.profile.name) {
+  if (live()) return [];
   return mock.initiatives.filter((i) => seenBy(i, viewer));
 }
 /**
@@ -49,13 +57,20 @@ export async function getInitiatives(viewer: Person = mock.profile.name) {
 }
 /** As prioridades da semana são da revisão semanal de cada pessoa; só há as do Cleyton. */
 export async function getPriorities(viewer: Person = mock.profile.name) {
+  if (live()) return [];
   return viewer === mock.profile.name ? mock.priorities : [];
 }
 /** A semana do Painel com as tarefas de quem está usando. */
 export async function getWeek(viewer: Person = mock.profile.name) {
+  if (live()) return weekFor(await getToday(), await getTasks(viewer), viewer);
   return mock.weekOf(viewer);
 }
+/**
+ * Em produção, o dia de hoje no horário de Brasília (e nunca antes de 1º de janeiro de 2027, quando o roadmap começa);
+ * nos dados de exemplo, o dia fixo deles.
+ */
 export async function getToday() {
+  if (live()) return systemToday(new Date(), process.env.APP_FAKE_TODAY);
   return mock.today;
 }
 /**
@@ -64,10 +79,12 @@ export async function getToday() {
  * vira política de acesso (RLS) no banco.
  */
 export async function getTasks(viewer: Person = mock.profile.name) {
+  if (live()) return [];
   return mock.tasks.filter((t) => seenBy(t, viewer));
 }
 /** As revisões são só de quem as escreveu. */
 export async function getReviews(viewer: Person = mock.profile.name) {
+  if (live()) return [];
   return mock.reviews.filter((r) => r.author === viewer);
 }
 /**
@@ -75,16 +92,18 @@ export async function getReviews(viewer: Person = mock.profile.name) {
  * Painel, Finanças, Patrimônio e Investimentos mostram sempre o mesmo número.
  */
 export async function getReserve() {
-  const parcelas = buildParcelas(mock.finance);
-  const carteira = {
-    ativos: investMock.ativos,
-    movimentos: buildMovimentos(parcelas, investMock.ativos, investMock.movimentos),
-  };
-  const cents = reserveAt(parcelas, carteira, mock.today, mock.today);
-  return { target: mock.reserve.target, months: mock.reserve.months, current: cents / 100 };
+  const [finance, invest, today, settings] = await Promise.all([getFinance(), getInvestimentos(), getToday(), getSettings()]);
+  const parcelas = buildParcelas(finance);
+  const carteira = { ativos: invest.ativos, movimentos: buildMovimentos(parcelas, invest.ativos, invest.movimentos) };
+  const cents = reserveAt(parcelas, carteira, today, today);
+  return { target: settings.reserveTarget, months: mock.reserve.months, current: cents / 100 };
 }
 /** Ativos, movimentos lançados (sem os que vêm de Finanças), meta de aporte e consulta de ativos. */
 export async function getInvestimentos() {
+  if (live()) {
+    const settings = await getSettings();
+    return { ativos: [], movimentos: [], goal: Math.round(settings.aporteGoal * 100), catalog: [], watchlist: [] };
+  }
   return {
     ativos: investMock.ativos,
     movimentos: investMock.movimentos,
@@ -99,6 +118,18 @@ export async function getInvestimentos() {
  */
 export async function getTrading() {
   const settings = await getSettings();
+  if (live()) {
+    return {
+      lancs: [],
+      custos: [],
+      saques: [],
+      notes: [],
+      mesa: defaultMesa(settings),
+      rates: {},
+      defaultRate: settings.usdBrl,
+      taxRef: settings.taxRef,
+    };
+  }
   return {
     lancs: tradingMock.lancs,
     custos: tradingMock.custos,
@@ -112,6 +143,7 @@ export async function getTrading() {
 }
 /** Bens da casa, com valor de compra e a taxa fixa de depreciação ou valorização. */
 export async function getBens() {
+  if (live()) return [];
   return mock.bens;
 }
 /**
@@ -119,6 +151,7 @@ export async function getBens() {
  * o financeiro, então não há filtro de visibilidade aqui (no Supabase, a política de acesso é a da casa).
  */
 export async function getFinance() {
+  if (live()) return emptyFinance();
   return mock.finance;
 }
 

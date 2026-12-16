@@ -1,0 +1,1 @@
+create index cards_owner_id_idx on public.cards (owner_id);

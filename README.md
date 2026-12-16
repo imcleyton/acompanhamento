@@ -274,7 +274,7 @@ A varredura foi feita em 16/12/2026 para a foto do perfil e para os dois importa
 
 1. [x] **Ajustes pequenos (feitos em 16/12/2026):** hover da linha de ativo (só um leve zoom, sem cor nem sombra), máscara de números nos campos de dinheiro (ponto de milhar automático) e data de hoje em todo lançamento novo de Finanças, em qualquer mês que se esteja vendo (Investimentos, Trading e Patrimônio já vinham com a data de hoje). Até 1º de janeiro de 2027 o "hoje" do sistema é 01/01/2027, como explicado em *A data*, acima.
 2. [x] **Foto do perfil no Storage** e a **varredura de arquivos** (feitos em 16/12/2026; ver o lembrete abaixo). Entrou junto o ajuste do hover (só zoom).
-3. [ ] **Salvar as migrações 01 a 07** em `supabase/migrations/` (exportadas do próprio banco; as de 08 a 12 já estão lá).
+3. [x] **Migrações 01 a 13 salvas** em `supabase/migrations/` (feito em 16/12/2026). As de 01 a 07 foram exportadas do próprio banco e conferidas byte a byte (md5 igual ao do que foi aplicado); as de 08 a 13 são as escritas à mão e conferidas contra o banco ignorando só comentários e espaços. Na ordem do número, são a mesma sequência aplicada no banco (ainda não foi testado recriar um projeto do zero com elas). A 07 traz os e-mails do convite, então o repositório do GitHub **precisa ficar Privado**.
 4. [ ] **Backup diário automático** (proposta: GitHub Actions, uma cópia criptografada por dia; precisa que o Cleyton cadastre os segredos no GitHub, sem passar por conversa) e, junto, o botão "Exportar em CSV" se for útil.
 5. [ ] **Excluir ativo e bem** (Investimentos e Patrimônio) e **editar ou excluir iniciativa, épico e meta** (Iniciativas).
 6. [ ] **Composição da carteira** no Resumo de Investimentos (aportado, proventos e valorização).

@@ -4,7 +4,16 @@
 import { defaultMatrix, parseMatrix, type Matrix } from "../access";
 import type { Answers, Epic, EpicTask, Initiative, Person, Pillar, Priority, Review, Task, TaskLink } from "../mock";
 import type { HouseSnapshot, MonthClosing } from "../painel";
-import { parseAccent, parseStoredProfile, sameProfile, type AccentId, type ProfileData } from "../profile";
+import {
+  isPhotoUrl,
+  isStoredPhoto,
+  parseAccent,
+  parseStoredProfile,
+  photoUrl,
+  sameProfile,
+  type AccentId,
+  type ProfileData,
+} from "../profile";
 import { defaultSettings, type Settings } from "../settings";
 import type { Custo, DayNote, Direction, Lanc, Mercado, MesaSettings, Saque } from "../trading";
 import type { Card, Exception, Financiamento, Mode, Owner, Step, Titulo } from "../finance";
@@ -28,24 +37,37 @@ export type ProfileRow = {
   color: string | null;
   accent: string | null;
   phrase: string | null;
+  /** A foto no formato antigo (imagem dentro de um texto). Só resta nas fotos que ainda não foram para o Storage. */
   photo: string | null;
+  /** O arquivo da foto no Storage: <casa>/<pessoa>/<id>.jpg. */
+  photo_path?: string | null;
 };
+
+/** O endereço da foto de um perfil, ou null se não tem. A foto no Storage vale mais que a do formato antigo. */
+export function photoRefFromRow(row: Pick<ProfileRow, "id" | "photo" | "photo_path">): string | null {
+  const m = typeof row.photo_path === "string" ? /\/([0-9a-f-]{36})\.jpg$/.exec(row.photo_path) : null;
+  if (m) {
+    const url = photoUrl(row.id, m[1]);
+    return isPhotoUrl(url) ? url : null;
+  }
+  return isStoredPhoto(row.photo) ? photoUrl(row.id, "legacy") : null;
+}
 
 /** O perfil como o app o usa. Usa as mesmas conferências de quem lê o que estava guardado no navegador. */
 export function profileFromRow(
-  row: Pick<ProfileRow, "name" | "nickname" | "color" | "phrase" | "photo">,
+  row: Pick<ProfileRow, "id" | "name" | "nickname" | "color" | "phrase" | "photo" | "photo_path">,
   fallback: ProfileData,
 ): ProfileData {
   return parseStoredProfile(
-    JSON.stringify({ name: row.name, nickname: row.nickname, color: row.color, phrase: row.phrase, photo: row.photo }),
+    JSON.stringify({ name: row.name, nickname: row.nickname, color: row.color, phrase: row.phrase, photo: photoRefFromRow(row) }),
     fallback,
   );
 }
 
 export const accentFromRow = (row: Pick<ProfileRow, "accent">): AccentId => parseAccent(row.accent);
 
-/** O que se grava em profiles ao salvar o perfil. */
-export const profileUpdate = (p: ProfileData) => ({ name: p.name, nickname: p.nickname, color: p.color, phrase: p.phrase, photo: p.photo });
+/** O que se grava em profiles ao salvar o perfil. A foto não entra aqui: ela vai para o Storage e a ação cuida de `photo_path`. */
+export const profileUpdate = (p: ProfileData) => ({ name: p.name, nickname: p.nickname, color: p.color, phrase: p.phrase });
 
 const num = (v: unknown, fallback: number) => {
   const n = typeof v === "string" ? Number(v) : v;

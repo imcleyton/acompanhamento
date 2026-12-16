@@ -96,8 +96,9 @@ export function ProfileView() {
     setShowErrors(true);
     if (Object.keys(validateProfile(value)).length > 0) return;
     const before = saved;
+    const next = cleanProfile(value);
     setSaving(true);
-    const outcome = await saveCurrent(cleanProfile(value));
+    const outcome = await saveCurrent(next);
     setSaving(false);
     if (outcome === "failed" || outcome === "preview") {
       // Não gravou: a tela volta ao valor de antes e as alterações continuam no formulário.
@@ -106,7 +107,9 @@ export function ProfileView() {
     }
     setDraft(null);
     setShowErrors(false);
-    setNotice({ text: savedText[outcome], undo: () => saveCurrent(before) });
+    // Com banco, trocar ou tirar a foto apaga o arquivo antigo, então esse salvamento não tem Desfazer.
+    const photoGone = remote && before.photo !== next.photo;
+    setNotice({ text: savedText[outcome], undo: photoGone ? undefined : () => saveCurrent(before) });
   }
 
   function discard() {

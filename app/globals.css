@@ -209,23 +209,16 @@ html[data-accent="roxo"] {
       padding: 32px;
     }
   }
-  /* Linha clicável de uma lista: ao passar o mouse ela dá um leve zoom, sem trocar de cor. Só com mouse (no toque o hover
-     "gruda") e sem movimento para quem pede menos animação: aí a linha ganha o fundo suave de antes. */
+  /* Linha clicável de uma lista: ao passar o mouse ela dá um leve zoom, e só isso: sem trocar a cor de fundo e sem sombra
+     (a sombra aparecia como uma faixa de outra cor dentro do cartão). Só com mouse, porque no toque o hover "gruda".
+     Para quem pede menos movimento, a regra geral de acima tira a animação e o zoom entra na hora. */
   .row-zoom {
     border-radius: 12px;
-    transition:
-      transform 0.15s ease,
-      box-shadow 0.15s ease;
+    transition: transform 0.15s ease;
   }
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  @media (hover: hover) {
     .row-zoom:hover {
       transform: scale(1.012);
-      box-shadow: var(--card-shadow);
-    }
-  }
-  @media (hover: hover) and (prefers-reduced-motion: reduce) {
-    .row-zoom:hover {
-      background: var(--raised);
     }
   }
   /* Cartão que é um atalho para outra tela */

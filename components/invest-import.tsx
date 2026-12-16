@@ -8,6 +8,7 @@ import { owners, type Owner } from "@/lib/finance";
 import { proventoLabel, purposes, type Ativo, type Movimento, type Purpose } from "@/lib/invest";
 import { formatShort, type ISODate } from "@/lib/dates";
 import { newId } from "@/lib/ids";
+import { IMPORT_LIMITS, checkImportText, readImportFile } from "@/lib/import-file";
 import { brlc, qtyFmt } from "@/lib/format";
 import { Select } from "./select";
 
@@ -33,16 +34,6 @@ export function BrokerImportDialog(props: Props) {
   );
 }
 
-/** Lê o arquivo com a codificação certa: UTF-8 e, se não for, a dos arquivos antigos de corretora. */
-async function readText(file: File) {
-  const buf = await file.arrayBuffer();
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
-  } catch {
-    return new TextDecoder("windows-1252").decode(buf);
-  }
-}
-
 const statusNote: Record<Exclude<Status, "ok">, string> = {
   duplicado: "Já lançado",
   "sem-posicao": "Venda maior que a posição: não entra",
@@ -63,16 +54,29 @@ function ImportForm({ onClose, ativos, movs, today, onImport }: Omit<Props, "ope
 
   async function pickFile(f: File | undefined) {
     if (!f) return;
+    const r = await readImportFile(f);
+    if (r.ok === false) {
+      setFileName("");
+      setText("");
+      return setError(r.error);
+    }
     setFileName(f.name);
-    setText(await readText(f));
+    setText(r.text);
     setError("");
   }
 
   function read(e: FormEvent) {
     e.preventDefault();
     if (!text.trim()) return setError("Escolha o arquivo ou cole o texto dele.");
+    const checked = checkImportText(text);
+    if (checked.ok === false) return setError(checked.error);
     const r = parseBroker(text);
     if (r.error) return setError(r.error);
+    if (r.rows.length > IMPORT_LIMITS.brokerRows) {
+      return setError(
+        `O arquivo tem ${r.rows.length.toLocaleString("pt-BR")} lançamentos e o limite é ${IMPORT_LIMITS.brokerRows.toLocaleString("pt-BR")} por vez. Envie por períodos.`,
+      );
+    }
     if (r.rows.length === 0) return setError("Não encontrei nenhuma compra, venda ou provento neste arquivo.");
     setSkipped(r.skipped);
     setIgnored(r.ignored);
@@ -112,6 +116,7 @@ function ImportForm({ onClose, ativos, movs, today, onImport }: Omit<Props, "ope
           <textarea
             className="input !h-28 py-2 font-mono text-sm"
             value={text}
+            maxLength={IMPORT_LIMITS.chars}
             placeholder={"Data;Tipo;Código;Quantidade;Preço\n05/03/2027;Compra;VALE3;10;61,20"}
             onChange={(e) => {
               setText(e.target.value);

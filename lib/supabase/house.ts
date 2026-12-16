@@ -23,7 +23,7 @@ export const guestPerson: Person = people.find((p) => p !== houseKeeper) ?? hous
 export const getHouse = cache(async (): Promise<House> => {
   const supabase = await createClient();
   const [profs, levels, invites] = await Promise.all([
-    supabase.from("profiles").select("id, role, name, nickname, color, accent, phrase, photo"),
+    supabase.from("profiles").select("id, role, name, nickname, color, accent, phrase, photo, photo_path"),
     supabase.from("access_levels").select("member_id, screen, level"),
     supabase.from("invites").select("email, role, used_at"),
   ]);

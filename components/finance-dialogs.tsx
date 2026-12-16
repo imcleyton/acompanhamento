@@ -22,6 +22,7 @@ import {
   type Titulo,
 } from "@/lib/finance";
 import { lastPaid, type LoanValues } from "@/lib/entries";
+import { IMPORT_LIMITS, checkImportText, readImportFile } from "@/lib/import-file";
 import { isDuplicate, parseStatement, titulosFromStatement, type StatementRow } from "@/lib/statement";
 import { addMonths, formatShort, monthName, type ISODate } from "@/lib/dates";
 import { brlc, money, pct } from "@/lib/format";
@@ -470,16 +471,6 @@ export function ImportDialog(props: ImportProps) {
 
 type Reviewed = StatementRow & { on: boolean; dup: boolean };
 
-/** Lê o arquivo com a codificação certa: UTF-8 e, se não for, a dos arquivos antigos de banco. */
-async function readText(file: File) {
-  const buf = await file.arrayBuffer();
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
-  } catch {
-    return new TextDecoder("windows-1252").decode(buf);
-  }
-}
-
 function ImportForm({ onClose, onImport, cards, titulos, defaultCardId, defaultMonth }: Omit<ImportProps, "open">) {
   const [cardId, setCardId] = useState(defaultCardId || cards[0]?.id || "");
   const [month, setMonth] = useState(defaultMonth);
@@ -493,8 +484,14 @@ function ImportForm({ onClose, onImport, cards, titulos, defaultCardId, defaultM
 
   async function pickFile(f: File | undefined) {
     if (!f) return;
+    const r = await readImportFile(f);
+    if (r.ok === false) {
+      setFileName("");
+      setText("");
+      return setError(r.error);
+    }
     setFileName(f.name);
-    setText(await readText(f));
+    setText(r.text);
     setError("");
   }
 
@@ -503,6 +500,8 @@ function ImportForm({ onClose, onImport, cards, titulos, defaultCardId, defaultM
     if (!card) return setError(cards.length === 0 ? "Cadastre um cartão primeiro, na aba Cartões." : "Escolha o cartão.");
     if (!validMonth) return setError("Escolha o mês da fatura.");
     if (!text.trim()) return setError("Escolha o arquivo do extrato ou cole o texto dele.");
+    const checked = checkImportText(text);
+    if (checked.ok === false) return setError(checked.error);
     const r = parseStatement(text);
     if (r.error) return setError(r.error);
     if (r.rows.length === 0) return setError("Não encontrei nenhuma linha com data e valor neste arquivo.");
@@ -521,6 +520,11 @@ function ImportForm({ onClose, onImport, cards, titulos, defaultCardId, defaultM
     if (!card || !rows) return;
     const chosen = rows.filter((r) => r.on);
     if (chosen.length === 0) return setError("Marque ao menos uma linha para importar.");
+    if (chosen.length > IMPORT_LIMITS.statementRows) {
+      return setError(
+        `Há ${chosen.length} linhas marcadas e o limite é ${IMPORT_LIMITS.statementRows} por vez. Desmarque algumas ou envie o extrato por partes.`,
+      );
+    }
     onImport({ titulos: titulosFromStatement(chosen, card, month, uid(), uid), card, faturaMonth: month });
     onClose();
   }
@@ -561,6 +565,7 @@ function ImportForm({ onClose, onImport, cards, titulos, defaultCardId, defaultM
           <textarea
             className="input !h-28 py-2 font-mono text-sm"
             value={text}
+            maxLength={IMPORT_LIMITS.chars}
             placeholder={"Data;Descrição;Valor\n05/03/2027;Padaria;32,50"}
             onChange={(e) => {
               setText(e.target.value);

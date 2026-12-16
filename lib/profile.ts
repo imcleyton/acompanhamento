@@ -117,6 +117,18 @@ export function coverSquare(w: number, h: number): { sx: number; sy: number; sid
 export const isStoredPhoto = (s: unknown): s is string =>
   typeof s === "string" && s.length <= PHOTO_STORED_MAX_CHARS && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(s);
 
+/**
+ * Com o banco ligado a foto fica no Storage e a tela a pede por um endereço do próprio sistema: /foto/<pessoa>?v=<versão>.
+ * A versão é o nome do arquivo (muda a cada foto nova, então o navegador pode guardar a imagem para sempre) ou "legacy",
+ * para a foto que ainda estava no banco, no formato antigo.
+ */
+export const photoUrl = (personId: string, version: string) => `/foto/${personId}?v=${version}`;
+export const PHOTO_URL =
+  /^\/foto\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\?v=(legacy|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+export const isPhotoUrl = (s: unknown): s is string => typeof s === "string" && PHOTO_URL.test(s);
+/** A foto de um perfil: o que a tela gera (imagem dentro do texto) ou o endereço de uma foto que já está no banco. */
+export const isPhotoRef = (s: unknown): s is string => isStoredPhoto(s) || isPhotoUrl(s);
+
 // ---------- Guardar no navegador ----------
 
 export const profileKey = (person: Person) => `perfil:v1:${person}`;
@@ -143,7 +155,7 @@ export function parseStoredProfile(raw: string | null, fallback: ProfileData): P
     nickname: text(o.nickname, LIMITS.nickname, fallback.nickname),
     color,
     phrase: text(o.phrase, LIMITS.phrase, fallback.phrase),
-    photo: isStoredPhoto(o.photo) ? o.photo : null,
+    photo: isPhotoRef(o.photo) ? o.photo : null,
   };
 }
 

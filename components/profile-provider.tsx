@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { saveAccent, saveProfile } from "@/app/actions/house";
+import { migrateOwnPhoto, saveAccent, saveProfile } from "@/app/actions/house";
 import type { Person } from "@/lib/mock";
 import {
   accentKey,
@@ -134,6 +134,18 @@ export function ProfileProvider({ current, remote, children }: { current: Person
       }
       if (plan.profile || plan.accent) router.refresh();
     })();
+  }, [remote, current, router]);
+
+  // Com banco, uma vez por abertura: a foto que ainda estava no banco no formato antigo vai para o Storage (só a própria pessoa
+  // escreve na própria pasta). Quando termina, a página é relida e a foto passa a vir do endereço novo.
+  const photoMoved = useRef(false);
+  useEffect(() => {
+    if (!remote || !remote.canSave || photoMoved.current) return;
+    if (!remote.profiles[current].photo?.endsWith("?v=legacy")) return;
+    photoMoved.current = true;
+    void migrateOwnPhoto().then((r) => {
+      if (r.ok) router.refresh();
+    });
   }, [remote, current, router]);
 
   const setAccent = useCallback(

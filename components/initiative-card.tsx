@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarPlus, ChevronDown, ChevronRight, Circle, CircleCheck, Flag, Gift, Minus, Plus, Users } from "lucide-react";
+import { CalendarPlus, ChevronDown, ChevronRight, Circle, CircleCheck, Flag, Gift, Minus, Pencil, Plus, Users } from "lucide-react";
 import { Card, PillarTag, Progress, StatusChip } from "./ui";
 import type { Epic, EpicTask, Initiative } from "@/lib/mock";
 import {
@@ -31,6 +31,9 @@ export type CardActions = {
   addTask: (initiativeId: string, epicId: string) => void;
   /** Abre o planejamento de uma meta: cria na Agenda as sessões que faltam para chegar nela. */
   planGoal: (initiativeId: string, epicId: string, goalId: string) => void;
+  editInitiative: (initiativeId: string) => void;
+  editEpic: (initiativeId: string, epicId: string) => void;
+  editGoal: (initiativeId: string, epicId: string, goalId: string) => void;
 };
 
 /** Recompensa conquistada ou a conquistar, em um rótulo curto. */
@@ -71,7 +74,17 @@ export function InitiativeCard({
             {showOwner && <OwnerChip person={i.owner} />}
             {i.shared && <Users size={14} className="text-muted" aria-label="Compartilhada com a casa" />}
           </div>
-          <StatusChip status={status} />
+          <div className="flex items-center gap-2">
+            <StatusChip status={status} />
+            <button
+              type="button"
+              className="capsule !h-8 !w-8 !p-0"
+              aria-label={`Editar iniciativa: ${i.title}`}
+              onClick={() => actions.editInitiative(i.id)}
+            >
+              <Pencil size={14} aria-hidden />
+            </button>
+          </div>
         </div>
 
         <h2 className="text-[20px] leading-[26px]">{i.title}</h2>
@@ -171,7 +184,17 @@ function EpicBlock({
           <ChevronRight size={18} className={`shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
           <span className="min-w-0 text-ink">{epic.title}</span>
         </button>
-        <StatusChip status={epicStatus(initiative, epic, today)} />
+        <div className="flex items-center gap-2">
+          <StatusChip status={epicStatus(initiative, epic, today)} />
+          <button
+            type="button"
+            className="capsule !h-8 !w-8 !p-0"
+            aria-label={`Editar épico: ${epic.title}`}
+            onClick={() => actions.editEpic(initiative.id, epic.id)}
+          >
+            <Pencil size={14} aria-hidden />
+          </button>
+        </div>
       </div>
 
       <dl className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1 pl-7 text-sm">
@@ -216,6 +239,7 @@ function EpicBlock({
                   task={t}
                   onSet={(v) => actions.setProgress(initiative.id, epic.id, t.id, v)}
                   onPlan={() => actions.planGoal(initiative.id, epic.id, t.id)}
+                  onEdit={() => actions.editGoal(initiative.id, epic.id, t.id)}
                 />
               ))}
             </ul>
@@ -230,7 +254,17 @@ function EpicBlock({
   );
 }
 
-function GoalTaskRow({ task: t, onSet, onPlan }: { task: EpicTask; onSet: (value: number) => void; onPlan: () => void }) {
+function GoalTaskRow({
+  task: t,
+  onSet,
+  onPlan,
+  onEdit,
+}: {
+  task: EpicTask;
+  onSet: (value: number) => void;
+  onPlan: () => void;
+  onEdit: () => void;
+}) {
   const complete = taskDone(t);
   const name = t.month ? `${t.title} em ${monthName(t.month)}` : t.title;
   const fromAgenda = t.agendaDone ?? 0;
@@ -280,28 +314,33 @@ function GoalTaskRow({ task: t, onSet, onPlan }: { task: EpicTask; onSet: (value
           </button>
         )}
       </div>
-      {t.target > 1 && (
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            className="capsule !h-8 !w-8 !p-0"
-            aria-label={`Diminuir: ${name}`}
-            disabled={t.current - fromAgenda <= 0}
-            onClick={() => onSet(Math.max(fromAgenda, t.current - 1))}
-          >
-            <Minus size={16} aria-hidden />
-          </button>
-          <button
-            type="button"
-            className="capsule !h-8 !w-8 !p-0"
-            aria-label={`Aumentar: ${name}`}
-            disabled={t.current >= t.target}
-            onClick={() => onSet(Math.min(t.target, t.current + 1))}
-          >
-            <Plus size={16} aria-hidden />
-          </button>
-        </div>
-      )}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button type="button" className="capsule !h-8 !w-8 !p-0" aria-label={`Editar meta: ${name}`} onClick={onEdit}>
+          <Pencil size={14} aria-hidden />
+        </button>
+        {t.target > 1 && (
+          <>
+            <button
+              type="button"
+              className="capsule !h-8 !w-8 !p-0"
+              aria-label={`Diminuir: ${name}`}
+              disabled={t.current - fromAgenda <= 0}
+              onClick={() => onSet(Math.max(fromAgenda, t.current - 1))}
+            >
+              <Minus size={16} aria-hidden />
+            </button>
+            <button
+              type="button"
+              className="capsule !h-8 !w-8 !p-0"
+              aria-label={`Aumentar: ${name}`}
+              disabled={t.current >= t.target}
+              onClick={() => onSet(Math.min(t.target, t.current + 1))}
+            >
+              <Plus size={16} aria-hidden />
+            </button>
+          </>
+        )}
+      </div>
     </li>
   );
 }

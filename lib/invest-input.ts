@@ -334,3 +334,34 @@ export function checkWatch(v: unknown): Checked<WatchInput> {
   if (t.ok === false) return fail(t.message);
   return { ok: true, value: { ticker: t.value, on: v.on } };
 }
+
+// ---------- Excluir e desfazer a exclusão ----------
+
+/** O que um aviso de Desfazer precisa para trazer de volta um ativo excluído: o ativo, os lançamentos dele e os aportes de Finanças que estavam ligados. */
+export type RestoreAtivoInput = { ativo: Ativo; movimentos: Movimento[]; titulos: string[] };
+export function checkRestoreAtivo(v: unknown): Checked<RestoreAtivoInput> {
+  if (!isObj(v)) return fail("Pedido inválido.");
+  const ativo = checkAtivoNovo(v.ativo);
+  if (ativo.ok === false) return ativo;
+  const movimentos = checkMovimentos(v.movimentos);
+  if (movimentos.ok === false) return movimentos;
+  if (movimentos.value.some((m) => m.ativoId !== ativo.value.id)) return fail("Há lançamentos de outro ativo.");
+  const titulos = list(v.titulos, checkId, INV_LIMITS.importMovs, "lançamentos de Finanças");
+  if (titulos.ok === false) return titulos;
+  if (!unique(titulos.value)) return fail("Há lançamentos de Finanças repetidos.");
+  return { ok: true, value: { ativo: ativo.value, movimentos: movimentos.value, titulos: titulos.value } };
+}
+
+/** O mesmo para um bem: o bem e os lançamentos e financiamentos de Finanças que estavam ligados a ele. */
+export type RestoreBemInput = { bem: Bem; titulos: string[]; financiamentos: string[] };
+export function checkRestoreBem(v: unknown): Checked<RestoreBemInput> {
+  if (!isObj(v)) return fail("Pedido inválido.");
+  const bem = checkBem(v.bem);
+  if (bem.ok === false) return bem;
+  const titulos = list(v.titulos, checkId, INV_LIMITS.importMovs, "lançamentos de Finanças");
+  if (titulos.ok === false) return titulos;
+  const financiamentos = list(v.financiamentos, checkId, INV_LIMITS.importMovs, "financiamentos");
+  if (financiamentos.ok === false) return financiamentos;
+  if (!unique(titulos.value) || !unique(financiamentos.value)) return fail("Há itens repetidos.");
+  return { ok: true, value: { bem: bem.value, titulos: titulos.value, financiamentos: financiamentos.value } };
+}

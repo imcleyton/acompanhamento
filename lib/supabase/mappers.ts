@@ -302,6 +302,25 @@ export const initiativeToRow = (i: Initiative, ownerId: string) => ({
   shared: i.shared,
 });
 
+/** O que Editar iniciativa muda, e só isso: data de início, épicos e metas não são tocados. */
+export const initiativeEditToRow = (
+  i: { title: string; pillar: Initiative["pillar"]; priority: Initiative["priority"]; shared: boolean; reward: string },
+  ownerId: string,
+) => ({ owner_id: ownerId, title: i.title, pillar: i.pillar, priority: i.priority, reward: i.reward, shared: i.shared });
+export const epicEditToRow = (e: { title: string; deadline: string; effort: number; reward: string }) => ({
+  title: e.title,
+  deadline: e.deadline,
+  effort: e.effort,
+  reward: e.reward,
+});
+/** Nome, unidade, alvo e mês de uma meta; o andamento (`current`) tem a sua própria gravação. */
+export const goalEditToRow = (g: { title: string; unit: string; target: number; month?: string }) => ({
+  title: g.title,
+  unit: g.unit,
+  target: g.target,
+  month: g.month ?? null,
+});
+
 export const epicToRow = (e: Epic, initiativeId: string, position: number) => ({
   id: e.id,
   initiative_id: initiativeId,

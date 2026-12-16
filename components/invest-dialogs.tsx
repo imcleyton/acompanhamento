@@ -451,18 +451,42 @@ function PriceForm({ ativo, today, onClose, onSave }: { ativo: Ativo; today: ISO
 
 // ---------- Ativo ----------
 
-type AtivoProps = { open: boolean; onClose: () => void; ativo: Ativo | null; onSave: (a: Ativo) => void };
+/** O que sai junto com um ativo excluído: os lançamentos daqui e os aportes de Finanças que só perdem a ligação. */
+export type AtivoUses = { moves: number; aportes: number };
+type AtivoProps = {
+  open: boolean;
+  onClose: () => void;
+  ativo: Ativo | null;
+  onSave: (a: Ativo) => void;
+  onDelete: (a: Ativo) => void;
+  uses: AtivoUses;
+};
 
-/** Muda para que o ativo serve, de quem é e a previsão de venda. Preço e histórico não mudam aqui. */
-export function AtivoDialog({ open, onClose, ativo, onSave }: AtivoProps) {
+/** Muda para que o ativo serve, de quem é e a previsão de venda; também exclui o ativo. Preço e histórico não mudam aqui. */
+export function AtivoDialog({ open, onClose, ativo, onSave, onDelete, uses }: AtivoProps) {
   return (
     <Dialog open={open && !!ativo} onClose={onClose} title="Editar ativo">
-      {ativo && <AtivoForm ativo={ativo} onClose={onClose} onSave={onSave} />}
+      {ativo && <AtivoForm ativo={ativo} uses={uses} onClose={onClose} onSave={onSave} onDelete={onDelete} />}
     </Dialog>
   );
 }
 
-function AtivoForm({ ativo, onClose, onSave }: { ativo: Ativo; onClose: () => void; onSave: (a: Ativo) => void }) {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function AtivoForm({
+  ativo,
+  uses,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  ativo: Ativo;
+  uses: AtivoUses;
+  onClose: () => void;
+  onSave: (a: Ativo) => void;
+  onDelete: (a: Ativo) => void;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [name, setName] = useState(ativo.name);
   const [cls, setCls] = useState<AssetClass>(ativo.cls);
   const [purpose, setPurpose] = useState<Purpose>(ativo.purpose);
@@ -483,7 +507,47 @@ function AtivoForm({ ativo, onClose, onSave }: { ativo: Ativo; onClose: () => vo
   }
 
   return (
-    <FormFrame title={`Editar ${ativo.ticker}`} submitLabel="Salvar ativo" onClose={onClose} onSubmit={submit}>
+    <FormFrame
+      title={`Editar ${ativo.ticker}`}
+      submitLabel="Salvar ativo"
+      onClose={onClose}
+      onSubmit={submit}
+      extra={
+        !confirmDelete ? (
+          <button type="button" className="capsule" onClick={() => setConfirmDelete(true)}>
+            Excluir ativo
+          </button>
+        ) : undefined
+      }
+    >
+      {confirmDelete && (
+        <div role="group" aria-label="Excluir ativo" className="grid gap-3 rounded-xl border border-danger p-4">
+          <p className="text-ink">
+            Excluir {ativo.ticker}?{" "}
+            {uses.moves > 0
+              ? `${plural(uses.moves, "lançamento", "lançamentos")} dele (compras, vendas e proventos) e o histórico de preços saem junto.`
+              : "Ele não tem lançamentos; o histórico de preços sai junto."}
+            {uses.aportes > 0 &&
+              ` Em Finanças, ${uses.aportes === 1 ? "o aporte ligado" : `os ${uses.aportes} aportes ligados`} a ele continua${uses.aportes === 1 ? "" : "m"} lá e só perde${uses.aportes === 1 ? "" : "m"} a ligação.`}{" "}
+            Depois de excluir, dá para desfazer pelo aviso.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="capsule capsule-action"
+              onClick={() => {
+                onDelete(ativo);
+                onClose();
+              }}
+            >
+              Excluir ativo
+            </button>
+            <button type="button" className="capsule" onClick={() => setConfirmDelete(false)}>
+              Voltar
+            </button>
+          </div>
+        </div>
+      )}
       <Field label="Nome">
         <input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
       </Field>

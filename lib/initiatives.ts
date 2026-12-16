@@ -84,6 +84,30 @@ export const unplanned = (t: EpicTask) => Math.max(0, t.target - t.current - (t.
  */
 export const linkableInitiatives = (list: Initiative[], owner: Person) => list.filter((i) => i.owner === owner || i.shared);
 
+/** Os códigos de todas as metas de uma iniciativa, de um épico ou de uma só meta. */
+export const goalIdsOf = (x: Initiative | Epic | EpicTask): string[] =>
+  "epics" in x ? x.epics.flatMap((e) => e.tasks.map((t) => t.id)) : "tasks" in x ? x.tasks.map((t) => t.id) : [x.id];
+
+/** As tarefas ligadas a alguma destas metas. */
+export const tasksLinkedTo = (tasks: Task[], goalIds: string[]) => {
+  const ids = new Set(goalIds);
+  return tasks.filter((t) => t.link && ids.has(t.link.taskId));
+};
+
+/**
+ * Pode a tarefa estar ligada a uma meta de uma iniciativa assim? A regra de `linkableInitiatives`, escrita para uma tarefa só:
+ * vale para o responsável da iniciativa e, se ela é da casa (compartilhada), para qualquer um.
+ */
+export const mayLink = (task: Pick<Task, "owner">, initiative: Pick<Initiative, "owner" | "shared">) =>
+  initiative.shared || task.owner === initiative.owner;
+
+/**
+ * As tarefas ligadas às metas da iniciativa que perdem a ligação quando ela passa a ser de outra pessoa ou deixa de ser da casa.
+ * As tarefas continuam na Agenda; só deixam de somar nas metas.
+ */
+export const linksLost = (tasks: Task[], initiative: Initiative, next: Pick<Initiative, "owner" | "shared">) =>
+  tasksLinkedTo(tasks, goalIdsOf(initiative)).filter((t) => !mayLink(t, next));
+
 /** O nome da meta como as telas mostram: "Estudar inglês em março". */
 export function goalLabel(t: Pick<EpicTask, "title" | "month">, monthLabel: (ym: string) => string) {
   return t.month ? `${t.title} em ${monthLabel(t.month)}` : t.title;

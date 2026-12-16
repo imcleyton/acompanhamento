@@ -1,16 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Circle, CircleCheck, Clock, Gift, Plus } from "lucide-react";
 import { PageHeader } from "./page-header";
 import { Card, PillarTag, Progress, StatusChip } from "./ui";
 import { Choice } from "./choice";
 import { FilterSelect } from "./filter-select";
 import { InitiativeCard, RewardChip, type CardActions } from "./initiative-card";
-import { NewEpicDialog, NewGoalTaskDialog, NewInitiativeDialog } from "./initiative-dialogs";
+import {
+  EditEpicDialog,
+  EditGoalDialog,
+  EditInitiativeDialog,
+  NewEpicDialog,
+  NewGoalTaskDialog,
+  NewInitiativeDialog,
+} from "./initiative-dialogs";
 import { PlanDialog, type PlanInput } from "./plan-dialog";
-import { useAgenda } from "./agenda-store";
+import { useAgenda, type EpicFields, type GoalFields, type InitiativeFields } from "./agenda-store";
 import { useScreenAccess } from "./access-provider";
 import { useSavedFilters } from "./use-saved-filters";
 import {
@@ -31,6 +38,7 @@ import {
   epicDone,
   epicPct,
   epicStatus,
+  goalIdsOf,
   initiativeRange,
   initiativeStatus,
   overlaps,
@@ -40,6 +48,7 @@ import {
   rewardCount,
   sortEpics,
   sortInitiatives,
+  tasksLinkedTo,
 } from "@/lib/initiatives";
 import { formatMonthYear, formatRange, formatShort, quarterLabel, quarterOf, quarterRange, type ISODate, type Quarter } from "@/lib/dates";
 import { pct } from "@/lib/format";
@@ -56,6 +65,9 @@ type Dlg =
   | { kind: "epic"; initiativeId: string }
   | { kind: "task"; initiativeId: string; epicId: string }
   | { kind: "plan"; initiativeId: string; epicId: string; goalId: string }
+  | { kind: "editInitiative"; initiativeId: string }
+  | { kind: "editEpic"; initiativeId: string; epicId: string }
+  | { kind: "editGoal"; initiativeId: string; epicId: string; goalId: string }
   | null;
 
 const views: { value: View; label: string }[] = [
@@ -89,6 +101,12 @@ export function InitiativesView() {
     addEpic: storeAddEpic,
     addGoal,
     setGoalTotal,
+    editInitiative,
+    editEpic,
+    editGoal,
+    removeInitiative,
+    removeEpic,
+    removeGoal,
   } = useAgenda();
   const { guard } = useScreenAccess();
   const partner = people.find((p) => p !== viewer) ?? viewer;
@@ -134,17 +152,39 @@ export function InitiativesView() {
   );
   const [dlg, setDlg] = useState<Dlg>(null);
   const [notice, setNotice] = useState("");
+  // O que desfaz a última exclusão ou edição, enquanto o aviso dela está na tela.
+  const [undo, setUndo] = useState<{ run: () => void } | null>(null);
   // Depois de planejar na agenda, o aviso ganha um atalho para ver as sessões criadas.
   const [toAgenda, setToAgenda] = useState(false);
+  const stamp = useRef(0);
 
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => {
       setNotice("");
+      setUndo(null);
       setToAgenda(false);
     }, 8000);
     return () => clearTimeout(id);
   }, [notice]);
+
+  /** Mostra o aviso e, se há o que desfazer, o botão Desfazer. Devolve a marca do aviso, para tirá-lo só se ainda for ele. */
+  function say(text: string, undoRun?: () => void, agendaLink?: boolean) {
+    setNotice(text);
+    setUndo(undoRun ? { run: undoRun } : null);
+    if (agendaLink !== undefined) setToAgenda(agendaLink);
+    stamp.current += 1;
+    return stamp.current;
+  }
+  /** Se a gravação falha e a tela volta atrás, o aviso de "excluído" (com o Desfazer) deixa de valer. */
+  function vanish(mark: { at: number }) {
+    return () => {
+      if (stamp.current !== mark.at) return;
+      setNotice("");
+      setUndo(null);
+      setToAgenda(false);
+    };
+  }
 
   const range = quarter === "ano" ? { from: `${year}-01-01`, to: `${year}-12-31` } : quarterRange(year, Number(quarter) as Quarter);
 
@@ -194,13 +234,80 @@ export function InitiativesView() {
         ?.tasks.find((t) => t.id === taskId);
       if (g && value < (g.agendaDone ?? 0)) {
         setToAgenda(true);
-        setNotice(`As tarefas feitas na Agenda somam ${fmtH(g.agendaDone ?? 0)} ${g.unit}. Para reduzir, desmarque-as na Agenda.`);
+        say(`As tarefas feitas na Agenda somam ${fmtH(g.agendaDone ?? 0)} ${g.unit}. Para reduzir, desmarque-as na Agenda.`);
       }
     }),
     planGoal: (initiativeId, epicId, goalId) => setDlg({ kind: "plan", initiativeId, epicId, goalId }),
     addEpic: (initiativeId) => setDlg({ kind: "epic", initiativeId }),
     addTask: (initiativeId, epicId) => setDlg({ kind: "task", initiativeId, epicId }),
+    editInitiative: guard((initiativeId: string) => setDlg({ kind: "editInitiative", initiativeId })),
+    editEpic: guard((initiativeId: string, epicId: string) => setDlg({ kind: "editEpic", initiativeId, epicId })),
+    editGoal: guard((initiativeId: string, epicId: string, goalId: string) => setDlg({ kind: "editGoal", initiativeId, epicId, goalId })),
   };
+
+  const tasksNote = (n: number, keep: boolean) =>
+    n === 0
+      ? ""
+      : keep
+        ? ` ${n === 1 ? "1 tarefa ficou" : `${n} tarefas ficaram`} na Agenda, sem ligação.`
+        : ` ${n === 1 ? "1 tarefa foi excluída" : `${n} tarefas foram excluídas`} junto.`;
+
+  function saveInitiative(id: string, fields: InitiativeFields) {
+    const mark = { at: -1 };
+    const r = editInitiative(id, fields, vanish(mark));
+    if (!r) return;
+    mark.at = say(
+      `Iniciativa atualizada.${
+        r.lost > 0
+          ? ` ${r.lost === 1 ? "1 tarefa deixou" : `${r.lost} tarefas deixaram`} de somar nas metas e ${r.lost === 1 ? "ficou" : "ficaram"} na Agenda, sem ligação.`
+          : ""
+      }`,
+      r.undo,
+      r.lost > 0,
+    );
+  }
+
+  function dropInitiative(id: string, keepTasks: boolean) {
+    const gone = items.find((i) => i.id === id);
+    if (!gone) return;
+    const n = tasksLinkedTo(tasks, goalIdsOf(gone)).length;
+    const mark = { at: -1 };
+    const back = removeInitiative(id, keepTasks, vanish(mark));
+    if (back) mark.at = say(`Iniciativa excluída: ${gone.title}.${tasksNote(n, keepTasks)}`, back, keepTasks && n > 0);
+  }
+
+  function saveEpic(initiativeId: string, epicId: string, fields: EpicFields) {
+    const mark = { at: -1 };
+    const back = editEpic(initiativeId, epicId, fields, vanish(mark));
+    if (back) mark.at = say("Épico atualizado.", back, false);
+  }
+
+  function dropEpic(initiativeId: string, epicId: string, keepTasks: boolean) {
+    const gone = items.find((i) => i.id === initiativeId)?.epics.find((e) => e.id === epicId);
+    if (!gone) return;
+    const n = tasksLinkedTo(tasks, goalIdsOf(gone)).length;
+    const mark = { at: -1 };
+    const back = removeEpic(initiativeId, epicId, keepTasks, vanish(mark));
+    if (back) mark.at = say(`Épico excluído: ${gone.title}.${tasksNote(n, keepTasks)}`, back, keepTasks && n > 0);
+  }
+
+  function saveGoal(initiativeId: string, epicId: string, goalId: string, fields: GoalFields) {
+    const mark = { at: -1 };
+    const back = editGoal(initiativeId, epicId, goalId, fields, vanish(mark));
+    if (back) mark.at = say("Meta atualizada.", back, false);
+  }
+
+  function dropGoal(initiativeId: string, epicId: string, goalId: string, keepTasks: boolean) {
+    const gone = items
+      .find((i) => i.id === initiativeId)
+      ?.epics.find((e) => e.id === epicId)
+      ?.tasks.find((t) => t.id === goalId);
+    if (!gone) return;
+    const n = tasksLinkedTo(tasks, [goalId]).length;
+    const mark = { at: -1 };
+    const back = removeGoal(initiativeId, epicId, goalId, keepTasks, vanish(mark));
+    if (back) mark.at = say(`Meta excluída: ${gone.title}.${tasksNote(n, keepTasks)}`, back, keepTasks && n > 0);
+  }
 
   function addInitiative(i: Initiative) {
     storeAddInitiative(i);
@@ -217,7 +324,7 @@ export function InitiativesView() {
     }
     setView("iniciativas");
     setExpanded((o) => ({ ...o, [i.id]: true }));
-    setNotice(`Iniciativa criada para ${nameOf(i.owner)}. Adicione o primeiro épico.`);
+    say(`Iniciativa criada para ${nameOf(i.owner)}. Adicione o primeiro épico.`);
   }
 
   function addEpic(initiativeId: string, e: Epic) {
@@ -225,19 +332,21 @@ export function InitiativesView() {
     setEpicOpen((o) => ({ ...o, [e.id]: true }));
     setExpanded((o) => ({ ...o, [initiativeId]: true }));
     const title = items.find((i) => i.id === initiativeId)?.title ?? "";
-    setNotice(`Épico adicionado a ${title}. Prazo em ${formatShort(e.deadline)}.`);
+    say(`Épico adicionado a ${title}. Prazo em ${formatShort(e.deadline)}.`);
   }
 
   function addTask(initiativeId: string, epicId: string, t: EpicTask) {
     addGoal(initiativeId, epicId, t);
     setEpicOpen((o) => ({ ...o, [epicId]: true }));
-    setNotice(`Meta adicionada: ${t.title}.`);
+    say(`Meta adicionada: ${t.title}.`);
   }
 
   const dialogInitiative = dlg && dlg.kind !== "initiative" ? (items.find((i) => i.id === dlg.initiativeId) ?? null) : null;
   const dialogEpic =
-    dlg?.kind === "task" || dlg?.kind === "plan" ? (dialogInitiative?.epics.find((e) => e.id === dlg.epicId) ?? null) : null;
-  const dialogGoal = dlg?.kind === "plan" ? (dialogEpic?.tasks.find((t) => t.id === dlg.goalId) ?? null) : null;
+    dlg?.kind === "task" || dlg?.kind === "plan" || dlg?.kind === "editEpic" || dlg?.kind === "editGoal"
+      ? (dialogInitiative?.epics.find((e) => e.id === dlg.epicId) ?? null)
+      : null;
+  const dialogGoal = dlg?.kind === "plan" || dlg?.kind === "editGoal" ? (dialogEpic?.tasks.find((t) => t.id === dlg.goalId) ?? null) : null;
 
   /** Cria na Agenda as sessões planejadas a partir de uma meta: do dono da iniciativa, no pilar dela. */
   function plan(input: PlanInput) {
@@ -330,6 +439,21 @@ export function InitiativesView() {
 
       <p role="status" className={notice ? "label mb-4 text-body" : "sr-only"}>
         {notice}
+        {undo && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="rounded-md text-accent hover:underline"
+              onClick={() => {
+                undo.run();
+                say("Desfeito.", undefined, false);
+              }}
+            >
+              Desfazer
+            </button>
+          </>
+        )}
         {notice && toAgenda && (
           <>
             {" "}
@@ -416,6 +540,31 @@ export function InitiativesView() {
         tasks={tasks}
         today={today}
         onPlan={plan}
+      />
+      <EditInitiativeDialog
+        open={dlg?.kind === "editInitiative"}
+        onClose={() => setDlg(null)}
+        initiative={dlg?.kind === "editInitiative" ? dialogInitiative : null}
+        viewer={viewer}
+        onSave={saveInitiative}
+        onDelete={dropInitiative}
+      />
+      <EditEpicDialog
+        open={dlg?.kind === "editEpic"}
+        onClose={() => setDlg(null)}
+        initiative={dlg?.kind === "editEpic" ? dialogInitiative : null}
+        epic={dlg?.kind === "editEpic" ? dialogEpic : null}
+        onSave={(epicId, fields) => dlg?.kind === "editEpic" && saveEpic(dlg.initiativeId, epicId, fields)}
+        onDelete={(epicId, keep) => dlg?.kind === "editEpic" && dropEpic(dlg.initiativeId, epicId, keep)}
+      />
+      <EditGoalDialog
+        open={dlg?.kind === "editGoal"}
+        onClose={() => setDlg(null)}
+        initiative={dlg?.kind === "editGoal" ? dialogInitiative : null}
+        epic={dlg?.kind === "editGoal" ? dialogEpic : null}
+        goal={dlg?.kind === "editGoal" ? dialogGoal : null}
+        onSave={(goalId, fields) => dlg?.kind === "editGoal" && saveGoal(dlg.initiativeId, dlg.epicId, goalId, fields)}
+        onDelete={(goalId, keep) => dlg?.kind === "editGoal" && dropGoal(dlg.initiativeId, dlg.epicId, goalId, keep)}
       />
       <NewGoalTaskDialog
         open={dlg?.kind === "task"}

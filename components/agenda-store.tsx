@@ -4,9 +4,23 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { READONLY_MESSAGE, useAccess } from "./access-provider";
 import { PREVIEW_MESSAGE, useRefreshOnReturn, useSaveQueue } from "./use-save-queue";
 import type { Epic, EpicTask, Initiative, Person, Task } from "@/lib/mock";
-import { withAgenda } from "@/lib/initiatives";
+import { linksLost, tasksLinkedTo, withAgenda } from "@/lib/initiatives";
 import type { ISODate } from "@/lib/dates";
-import { createEpic, createGoal, createInitiative, deleteTasks, saveTasks, setGoalCurrent } from "@/app/actions/agenda";
+import {
+  createEpic,
+  createGoal,
+  createInitiative,
+  deleteEpic,
+  deleteGoal,
+  deleteInitiative,
+  deleteTasks,
+  saveTasks,
+  setGoalCurrent,
+  updateEpic,
+  updateGoal,
+  updateInitiative,
+  type SaveResult,
+} from "@/app/actions/agenda";
 
 /**
  * A Agenda e as Iniciativas são uma coisa só: as duas telas leem e mudam este mesmo estado. Concluir uma tarefa ligada a
@@ -16,6 +30,12 @@ import { createEpic, createGoal, createInitiative, deleteTasks, saveTasks, setGo
  * e é gravada em seguida, uma de cada vez e na ordem; se a gravação falhar, a mudança é desfeita e a tela avisa.
  * Na prévia "Ver como" nada é gravado.
  */
+/** O que desfaz a última mudança: devolve o que era (na tela e, com banco, no servidor). */
+export type Undo = () => void;
+export type InitiativeFields = Pick<Initiative, "title" | "pillar" | "priority" | "owner" | "shared" | "reward">;
+export type EpicFields = Pick<Epic, "title" | "deadline" | "effort" | "reward">;
+export type GoalFields = Pick<EpicTask, "title" | "unit" | "target" | "month">;
+
 type Store = {
   viewer: Person;
   today: ISODate;
@@ -31,6 +51,20 @@ type Store = {
   addGoal: (initiativeId: string, epicId: string, t: EpicTask) => void;
   /** Põe o total da meta num valor: o que a Agenda já somou fica, e a diferença vai no ajuste à mão (nunca abaixo de zero). */
   setGoalTotal: (initiativeId: string, epicId: string, goalId: string, total: number) => void;
+  /**
+   * Edita a iniciativa. Se ela passa a ser de outra pessoa ou deixa de ser da casa, as tarefas que não podem mais ligar a ela
+   * perdem a ligação (ficam na Agenda): `lost` diz quantas. Devolve nulo quando a mudança é barrada.
+   */
+  editInitiative: (id: string, fields: InitiativeFields, onFail?: () => void) => { lost: number; undo: Undo } | null;
+  editEpic: (initiativeId: string, epicId: string, fields: EpicFields, onFail?: () => void) => Undo | null;
+  editGoal: (initiativeId: string, epicId: string, goalId: string, fields: GoalFields, onFail?: () => void) => Undo | null;
+  /**
+   * Exclui com o que há dentro. As tarefas ligadas ficam na Agenda sem a ligação (`keepTasks`) ou são excluídas junto.
+   * `onFail` é chamado se a gravação falha e a tela volta atrás (para tirar o aviso de "excluído").
+   */
+  removeInitiative: (id: string, keepTasks: boolean, onFail?: () => void) => Undo | null;
+  removeEpic: (initiativeId: string, epicId: string, keepTasks: boolean, onFail?: () => void) => Undo | null;
+  removeGoal: (initiativeId: string, epicId: string, goalId: string, keepTasks: boolean, onFail?: () => void) => Undo | null;
 };
 
 const Ctx = createContext<Store | null>(null);
@@ -39,6 +73,21 @@ const Ctx = createContext<Store | null>(null);
 const CHUNK = 400;
 
 const sameTask = (a: Task, b: Task) => JSON.stringify(a) === JSON.stringify(b);
+
+const withoutLink = (t: Task): Task => {
+  const { link, ...rest } = t;
+  void link;
+  return rest;
+};
+
+/** Grava as tarefas em levas (o servidor aceita até 800 por vez). */
+async function saveAll(list: Task[]): Promise<SaveResult> {
+  for (let n = 0; n < list.length; n += CHUNK) {
+    const r = await saveTasks(list.slice(n, n + CHUNK));
+    if (!r.ok) return r;
+  }
+  return { ok: true };
+}
 
 export function AgendaStoreProvider({
   tasks: initialTasks,
@@ -265,9 +314,288 @@ export function AgendaStoreProvider({
     [allowed, canInitiatives, remote, today, persist, patchInitiative],
   );
 
+  // ---------- Editar ----------
+
+  const editInitiative = useCallback(
+    (id: string, fields: InitiativeFields, onFail?: () => void) => {
+      const before = baseRef.current.find((i) => i.id === id);
+      if (!before || !allowed(canInitiatives)) return null;
+      const was: InitiativeFields = {
+        title: before.title,
+        pillar: before.pillar,
+        priority: before.priority,
+        owner: before.owner,
+        shared: before.shared,
+        reward: before.reward,
+      };
+      // As tarefas que perdem a ligação ficam na Agenda; o que foi desligado volta se a mudança é desfeita.
+      const lost = linksLost(tasksRef.current, before, fields);
+      const lostIds = new Set(lost.map((t) => t.id));
+      const unlink = () => setTasks(tasksRef.current.map((t) => (lostIds.has(t.id) ? withoutLink(t) : t)));
+      const relink = () => setTasks(tasksRef.current.map((t) => lost.find((x) => x.id === t.id) ?? t));
+      patchInitiative(id, (i) => ({ ...i, ...fields }));
+      if (lost.length > 0) unlink();
+      if (remote)
+        persist(
+          () => updateInitiative({ id, ...fields }),
+          () => {
+            patchInitiative(id, (i) => ({ ...i, ...was }));
+            relink();
+            onFail?.();
+          },
+        );
+      const undo = () => {
+        patchInitiative(id, (i) => ({ ...i, ...was }));
+        relink();
+        if (remote)
+          persist(
+            async () => {
+              const r = await updateInitiative({ id, ...was });
+              return r.ok && lost.length > 0 ? saveAll(lost) : r;
+            },
+            () => {
+              patchInitiative(id, (i) => ({ ...i, ...fields }));
+              unlink();
+            },
+          );
+      };
+      return { lost: lost.length, undo };
+    },
+    [allowed, canInitiatives, remote, persist, patchInitiative, setTasks],
+  );
+
+  const editEpic = useCallback(
+    (initiativeId: string, epicId: string, fields: EpicFields, onFail?: () => void) => {
+      const before = baseRef.current.find((i) => i.id === initiativeId)?.epics.find((e) => e.id === epicId);
+      if (!before || !allowed(canInitiatives)) return null;
+      const was: EpicFields = { title: before.title, deadline: before.deadline, effort: before.effort, reward: before.reward };
+      const put = (f: EpicFields) =>
+        patchInitiative(initiativeId, (i) => ({ ...i, epics: i.epics.map((e) => (e.id === epicId ? { ...e, ...f } : e)) }));
+      put(fields);
+      if (remote)
+        persist(
+          () => updateEpic({ id: epicId, ...fields }),
+          () => {
+            put(was);
+            onFail?.();
+          },
+        );
+      return () => {
+        put(was);
+        if (remote)
+          persist(
+            () => updateEpic({ id: epicId, ...was }),
+            () => put(fields),
+          );
+      };
+    },
+    [allowed, canInitiatives, remote, persist, patchInitiative],
+  );
+
+  const editGoal = useCallback(
+    (initiativeId: string, epicId: string, goalId: string, fields: GoalFields, onFail?: () => void) => {
+      const before = baseRef.current
+        .find((i) => i.id === initiativeId)
+        ?.epics.find((e) => e.id === epicId)
+        ?.tasks.find((t) => t.id === goalId);
+      if (!before || !allowed(canInitiatives)) return null;
+      const was: GoalFields = { title: before.title, unit: before.unit, target: before.target, month: before.month };
+      const put = (f: GoalFields) =>
+        patchInitiative(initiativeId, (i) => ({
+          ...i,
+          epics: i.epics.map((e) =>
+            e.id !== epicId
+              ? e
+              : {
+                  ...e,
+                  tasks: e.tasks.map((t) => {
+                    if (t.id !== goalId) return t;
+                    const { month, ...rest } = t;
+                    void month;
+                    return { ...rest, title: f.title, unit: f.unit, target: f.target, ...(f.month ? { month: f.month } : {}) };
+                  }),
+                },
+          ),
+        }));
+      put(fields);
+      if (remote)
+        persist(
+          () => updateGoal({ id: goalId, ...fields }),
+          () => {
+            put(was);
+            onFail?.();
+          },
+        );
+      return () => {
+        put(was);
+        if (remote)
+          persist(
+            () => updateGoal({ id: goalId, ...was }),
+            () => put(fields),
+          );
+      };
+    },
+    [allowed, canInitiatives, remote, persist, patchInitiative],
+  );
+
+  // ---------- Excluir ----------
+
+  /**
+   * O que há de comum em excluir uma iniciativa, um épico ou uma meta: sai da tela na hora; as tarefas ligadas perdem a ligação
+   * ou saem também; com banco, grava; e devolve o que desfaz (traz tudo de volta, com os mesmos códigos, e religa as tarefas).
+   */
+  const removal = useCallback(
+    (o: {
+      goalIds: string[];
+      keepTasks: boolean;
+      drop: () => void;
+      back: () => void;
+      call: () => Promise<SaveResult>;
+      recreate: () => Promise<SaveResult>;
+      onFail?: () => void;
+    }): Undo | null => {
+      if (!allowed(canInitiatives)) return null;
+      const linked = tasksLinkedTo(tasksRef.current, o.goalIds);
+      const originals = new Map(linked.map((t) => [t.id, t]));
+      const applyTasks = () =>
+        setTasks(
+          o.keepTasks
+            ? tasksRef.current.map((t) => (originals.has(t.id) ? withoutLink(t) : t))
+            : tasksRef.current.filter((t) => !originals.has(t.id)),
+        );
+      const restoreTasks = () => {
+        const present = new Set(tasksRef.current.map((t) => t.id));
+        setTasks([...tasksRef.current.map((t) => originals.get(t.id) ?? t), ...linked.filter((t) => !present.has(t.id))]);
+      };
+      o.drop();
+      if (linked.length > 0) applyTasks();
+      if (remote)
+        persist(o.call, () => {
+          o.back();
+          restoreTasks();
+          o.onFail?.();
+        });
+      return () => {
+        o.back();
+        restoreTasks();
+        if (remote)
+          persist(
+            async () => {
+              const r = await o.recreate();
+              return r.ok && linked.length > 0 ? saveAll(linked) : r;
+            },
+            () => {
+              o.drop();
+              if (linked.length > 0) applyTasks();
+            },
+          );
+      };
+    },
+    [allowed, canInitiatives, remote, persist, setTasks],
+  );
+
+  const removeInitiative = useCallback(
+    (id: string, keepTasks: boolean, onFail?: () => void) => {
+      const gone = baseRef.current.find((i) => i.id === id);
+      if (!gone) return null;
+      return removal({
+        goalIds: gone.epics.flatMap((e) => e.tasks.map((t) => t.id)),
+        keepTasks,
+        drop: () => setBase(baseRef.current.filter((i) => i.id !== id)),
+        back: () => setBase(baseRef.current.some((i) => i.id === id) ? baseRef.current : [...baseRef.current, gone]),
+        call: () => deleteInitiative({ id, keepTasks }),
+        recreate: () => createInitiative(gone),
+        onFail,
+      });
+    },
+    [removal, setBase],
+  );
+
+  const removeEpic = useCallback(
+    (initiativeId: string, epicId: string, keepTasks: boolean, onFail?: () => void) => {
+      const owner = baseRef.current.find((i) => i.id === initiativeId);
+      const position = owner?.epics.findIndex((e) => e.id === epicId) ?? -1;
+      const gone = owner?.epics[position];
+      if (!gone) return null;
+      return removal({
+        goalIds: gone.tasks.map((t) => t.id),
+        keepTasks,
+        drop: () => patchInitiative(initiativeId, (i) => ({ ...i, epics: i.epics.filter((e) => e.id !== epicId) })),
+        back: () =>
+          patchInitiative(initiativeId, (i) =>
+            i.epics.some((e) => e.id === epicId) ? i : { ...i, epics: [...i.epics.slice(0, position), gone, ...i.epics.slice(position)] },
+          ),
+        call: () => deleteEpic({ id: epicId, keepTasks }),
+        recreate: () => createEpic(initiativeId, gone, position),
+        onFail,
+      });
+    },
+    [removal, patchInitiative],
+  );
+
+  const removeGoal = useCallback(
+    (initiativeId: string, epicId: string, goalId: string, keepTasks: boolean, onFail?: () => void) => {
+      const epic = baseRef.current.find((i) => i.id === initiativeId)?.epics.find((e) => e.id === epicId);
+      const position = epic?.tasks.findIndex((t) => t.id === goalId) ?? -1;
+      const gone = epic?.tasks[position];
+      if (!gone) return null;
+      const inEpic = (fn: (e: Epic) => Epic) =>
+        patchInitiative(initiativeId, (i) => ({ ...i, epics: i.epics.map((e) => (e.id === epicId ? fn(e) : e)) }));
+      return removal({
+        goalIds: [goalId],
+        keepTasks,
+        drop: () => inEpic((e) => ({ ...e, tasks: e.tasks.filter((t) => t.id !== goalId) })),
+        back: () =>
+          inEpic((e) =>
+            e.tasks.some((t) => t.id === goalId) ? e : { ...e, tasks: [...e.tasks.slice(0, position), gone, ...e.tasks.slice(position)] },
+          ),
+        call: () => deleteGoal({ id: goalId, keepTasks }),
+        recreate: () => createGoal(epicId, gone, position),
+        onFail,
+      });
+    },
+    [removal, patchInitiative],
+  );
+
   const value = useMemo<Store>(
-    () => ({ viewer, today, tasks, initiatives, addTasks, updateTasks, removeTasks, addInitiative, addEpic, addGoal, setGoalTotal }),
-    [viewer, today, tasks, initiatives, addTasks, updateTasks, removeTasks, addInitiative, addEpic, addGoal, setGoalTotal],
+    () => ({
+      viewer,
+      today,
+      tasks,
+      initiatives,
+      addTasks,
+      updateTasks,
+      removeTasks,
+      addInitiative,
+      addEpic,
+      addGoal,
+      setGoalTotal,
+      editInitiative,
+      editEpic,
+      editGoal,
+      removeInitiative,
+      removeEpic,
+      removeGoal,
+    }),
+    [
+      viewer,
+      today,
+      tasks,
+      initiatives,
+      addTasks,
+      updateTasks,
+      removeTasks,
+      addInitiative,
+      addEpic,
+      addGoal,
+      setGoalTotal,
+      editInitiative,
+      editEpic,
+      editGoal,
+      removeInitiative,
+      removeEpic,
+      removeGoal,
+    ],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

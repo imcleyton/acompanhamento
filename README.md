@@ -276,11 +276,21 @@ A varredura foi feita em 16/12/2026 para a foto do perfil e para os dois importa
 2. [x] **Foto do perfil no Storage** e a **varredura de arquivos** (feitos em 16/12/2026; ver o lembrete abaixo). Entrou junto o ajuste do hover (só zoom).
 3. [x] **Migrações 01 a 13 salvas** em `supabase/migrations/` (feito em 16/12/2026). As de 01 a 07 foram exportadas do próprio banco e conferidas byte a byte (md5 igual ao do que foi aplicado); as de 08 a 13 são as escritas à mão e conferidas contra o banco ignorando só comentários e espaços. Na ordem do número, são a mesma sequência aplicada no banco (ainda não foi testado recriar um projeto do zero com elas). A 07 traz os e-mails do convite, então o repositório do GitHub **precisa ficar Privado**.
 4. [ ] **Backup diário automático** (proposta: GitHub Actions, uma cópia criptografada por dia; precisa que o Cleyton cadastre os segredos no GitHub, sem passar por conversa) e, junto, o botão "Exportar em CSV" se for útil.
-5. [ ] **Excluir ativo e bem** (Investimentos e Patrimônio) e **editar ou excluir iniciativa, épico e meta** (Iniciativas).
+5. [x] **Excluir ativo e bem** e **editar ou excluir iniciativa, épico e meta** (feitos em 16/12/2026; ver o lembrete abaixo).
 6. [ ] **Composição da carteira** no Resumo de Investimentos (aportado, proventos e valorização).
 7. [ ] **Refino do Radar e dos Ativos.**
 8. [ ] **Revisões trimestral e anual.**
 9. [ ] **Saque do Trading aparecendo no Patrimônio.**
+
+**Lembrete do item 5 (como funciona):**
+
+- **Excluir ativo** (dentro de *Editar ativo*, em Investimentos): a confirmação diz quantos lançamentos saem junto (compras, vendas e proventos, mais o histórico de preços) e quantos lançamentos de Finanças estavam ligados a ele. Esses lançamentos de Finanças **ficam lá**, só perdem a ligação com o ativo (o banco solta a ligação sozinho). O aviso que aparece depois tem **Desfazer**, que traz de volta o ativo com o mesmo código, os lançamentos e a ligação dos aportes.
+- **Excluir bem** (dentro de *Editar bem*, em Patrimônio): a mesma lógica. Os lançamentos e financiamentos de Finanças ligados ao bem continuam lá, só sem a ligação; **a dívida de um financiamento segue contando no patrimônio**. O Desfazer traz o bem e religa o que estava ligado.
+- **Editar e excluir iniciativa, épico e meta** (botão de lápis em cada cartão, em Iniciativas). Ao excluir, a confirmação conta o que sai junto (épicos e metas) e, havendo tarefas da Agenda ligadas, pede a escolha: **manter as tarefas na Agenda** (ficam sem ligação com meta; o que já foi feito deixa de somar) ou **excluí-las também**. O padrão é manter. O **Desfazer** traz tudo de volta com os mesmos códigos e religa (ou recria) as tarefas.
+- **Editar iniciativa**: título, pilar, prioridade, recompensa, responsável e "da casa" podem mudar. Ao deixar de ser da casa, ou ao passar para outra pessoa, as tarefas **da outra pessoa** que estavam ligadas às metas dela **perdem a ligação** (ficam na Agenda), e a tela avisa antes de salvar. Regra: uma tarefa só pode estar ligada a metas de iniciativas do próprio responsável ou da casa. Uma tarefa **pessoal** da outra pessoa, que quem edita não enxerga, não pode ser alterada por ele (o banco não deixa); ela continua ligada no banco, mas a outra pessoa já não enxerga a iniciativa, então a ligação não aparece nem soma. Se a iniciativa voltar a ser da casa, a ligação reaparece. Iniciativa de outra pessoa fica sempre da casa (o banco não aceita passar uma iniciativa privada para a outra pessoa).
+- **Editar épico e meta**: nome, prazo, esforço e recompensa do épico; nome, valor, unidade e mês da meta. O andamento da meta tem o seu próprio ajuste. Mudar a unidade de uma meta com tarefas ligadas avisa que elas passam a somar de outro jeito (em horas, pelas horas; nas outras unidades, pela quantidade).
+- Na prévia "Ver como", nada disso grava. Se a gravação falha, a tela volta atrás e o aviso de "excluído" some junto.
+- Testes: `agdb_unit` (regras e validações), simulador de banco (86 verificações de iniciativa e 42 de ativo e bem) e uma verificação de permissões no banco real dentro de uma transação que sempre desfaz (25 checagens; o banco ficou limpo).
 
 **Com o Cleyton (não depende de mim):**
 

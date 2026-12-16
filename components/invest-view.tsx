@@ -18,6 +18,8 @@ import {
   deleteMove as deleteMoveAction,
   restorePrice as restorePriceAction,
   saveAtivo as saveAtivoAction,
+  removeAtivo as removeAtivoAction,
+  restoreAtivo as restoreAtivoAction,
   saveGoal as saveGoalAction,
   saveImport as saveImportAction,
   saveMove as saveMoveAction,
@@ -255,6 +257,45 @@ export function InvestView({
       );
   }
 
+  /**
+   * Exclui o ativo com os lançamentos dele. O aviso traz o Desfazer, que devolve o ativo, os lançamentos e, em Finanças, a ligação
+   * dos aportes que apontavam para ele (o banco solta essa ligação ao excluir).
+   */
+  function deleteAtivo(gone: Ativo) {
+    if (blocked()) return;
+    const mine = stored.filter((m) => m.ativoId === gone.id);
+    const linked = finance.titulos.filter((t) => t.ativoId === gone.id).map((t) => t.id);
+    const drop = () => {
+      setAtivos((list) => list.filter((a) => a.id !== gone.id));
+      setStored((list) => list.filter((m) => m.ativoId !== gone.id));
+      setOpenId((id) => (id === gone.id ? null : id));
+    };
+    const back = () => {
+      setAtivos((list) => (list.some((a) => a.id === gone.id) ? list : [...list, gone]));
+      setStored((list) => [...list, ...mine.filter((m) => !list.some((x) => x.id === m.id))]);
+    };
+    drop();
+    const dismiss = announce({
+      text: `${gone.ticker} excluído${mine.length > 0 ? ` com ${mine.length === 1 ? "1 lançamento" : `${mine.length} lançamentos`}` : ""}.`,
+      undo: () => {
+        back();
+        if (remote)
+          persist(
+            () => restoreAtivoAction({ ativo: gone, movimentos: mine, titulos: linked }),
+            () => drop(),
+          );
+      },
+    });
+    if (remote)
+      persist(
+        () => removeAtivoAction(gone.id),
+        () => {
+          back();
+          dismiss();
+        },
+      );
+  }
+
   function importPlan(plan: ImportPlan) {
     if (blocked()) return;
     const touched = new Map(plan.precos.map((p) => [p.after.id, p]));
@@ -452,6 +493,11 @@ export function InvestView({
         onClose={() => setDlg(null)}
         ativo={dlg?.kind === "ativo" ? (target ?? null) : null}
         onSave={saveAtivo}
+        onDelete={deleteAtivo}
+        uses={{
+          moves: target ? stored.filter((m) => m.ativoId === target.id).length : 0,
+          aportes: target ? finance.titulos.filter((t) => t.ativoId === target.id).length : 0,
+        }}
       />
     </>
   );

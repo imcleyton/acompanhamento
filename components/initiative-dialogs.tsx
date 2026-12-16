@@ -5,7 +5,8 @@ import { Choice } from "./choice";
 import { Dialog, Field, FormFrame, Group, ShareBox } from "./dialog";
 import { people, pillarColor, type Epic, type EpicTask, type Initiative, type Person, type Pillar, type Priority } from "@/lib/mock";
 import { pillars } from "@/lib/tasks";
-import { initiativeDeadline, priorities, priorityLabel } from "@/lib/initiatives";
+import { goalIdsOf, initiativeDeadline, linksLost, priorities, priorityLabel, tasksLinkedTo } from "@/lib/initiatives";
+import { useAgenda, type EpicFields, type GoalFields, type InitiativeFields } from "./agenda-store";
 import { addMonths, formatRange, type ISODate } from "@/lib/dates";
 import { useNameOf } from "./profile-provider";
 import { DateField, MonthField } from "./date-field";
@@ -14,7 +15,83 @@ import { newId } from "@/lib/ids";
 
 const UNIT_SUGGESTIONS = ["horas", "podcasts", "filmes", "sessões", "operações", "módulos", "páginas", "reuniões"];
 
-// ---------- Nova iniciativa ----------
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * A confirmação de excluir uma iniciativa, um épico ou uma meta, dentro da própria janela de editar. Diz o que sai junto e, se há
+ * tarefas da Agenda ligadas, deixa escolher: manter as tarefas (sem a ligação) ou excluí-las também.
+ */
+function DeleteBlock({
+  label,
+  question,
+  inside,
+  goalIds,
+  partner,
+  onConfirm,
+  onBack,
+}: {
+  label: string;
+  question: string;
+  /** O que mais sai junto (épicos e metas), já escrito. */
+  inside: string;
+  goalIds: string[];
+  /** Quando a iniciativa é da casa: a outra pessoa, que pode ter tarefas pessoais ligadas que daqui não se enxergam. */
+  partner?: string;
+  onConfirm: (keepTasks: boolean) => void;
+  onBack: () => void;
+}) {
+  const { tasks } = useAgenda();
+  const linked = tasksLinkedTo(tasks, goalIds);
+  const done = linked.filter((t) => t.done).length;
+  const [keep, setKeep] = useState<"manter" | "apagar">("manter");
+  return (
+    <div role="group" aria-label={label} className="grid gap-3 rounded-xl border border-danger p-4">
+      <p className="text-ink">
+        {question}
+        {inside && ` ${inside}`}
+      </p>
+      {linked.length > 0 ? (
+        <>
+          <p className="text-body">
+            {plural(linked.length, "tarefa da Agenda está ligada", "tarefas da Agenda estão ligadas")}
+            {done > 0 && ` (${plural(done, "já feita", "já feitas")})`}. O que fazer com {linked.length === 1 ? "ela" : "elas"}?
+          </p>
+          <Choice
+            className="max-w-full justify-self-start !flex-wrap !rounded-3xl"
+            label="Tarefas da Agenda"
+            value={keep}
+            onChange={setKeep}
+            options={[
+              { value: "manter", label: "Manter as tarefas na Agenda" },
+              { value: "apagar", label: "Excluir as tarefas também" },
+            ]}
+          />
+          <p className="label">
+            {keep === "manter"
+              ? `Elas ficam na Agenda, sem ligação com nenhuma meta; o que já foi feito deixa de somar em meta alguma.`
+              : `${linked.length === 1 ? "A tarefa sai" : `As ${linked.length} tarefas saem`} da Agenda junto.`}
+          </p>
+        </>
+      ) : (
+        <p className="label">Nenhuma tarefa da Agenda está ligada.</p>
+      )}
+      {partner && (
+        <p className="label">As tarefas pessoais de {partner} que estejam ligadas a ela, e que você não vê, também perdem a ligação.</p>
+      )}
+      <p className="label">Depois de excluir, dá para desfazer pelo aviso.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="capsule capsule-action" onClick={() => onConfirm(keep === "manter")}>
+          {label}
+        </button>
+        <button type="button" className="capsule" onClick={onBack}>
+          Voltar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Nova e editar iniciativa ----------
 
 type NewInitiativeProps = {
   open: boolean;
@@ -32,20 +109,68 @@ export function NewInitiativeDialog({ open, onClose, onAdd, viewer, today }: New
   );
 }
 
-function InitiativeForm({ viewer, today, onClose, onAdd }: Omit<NewInitiativeProps, "open">) {
+type EditInitiativeProps = {
+  open: boolean;
+  onClose: () => void;
+  initiative: Initiative | null;
+  viewer: Person;
+  onSave: (id: string, fields: InitiativeFields) => void;
+  onDelete: (id: string, keepTasks: boolean) => void;
+};
+
+/** Muda uma iniciativa: o que ela é, de quem é e se é da casa; também a exclui. Os épicos e as metas têm as suas próprias janelas. */
+export function EditInitiativeDialog({ open, onClose, initiative, viewer, onSave, onDelete }: EditInitiativeProps) {
+  return (
+    <Dialog open={open && !!initiative} onClose={onClose} title="Editar iniciativa">
+      {initiative && (
+        <InitiativeForm
+          viewer={viewer}
+          today={initiative.start}
+          initial={initiative}
+          onClose={onClose}
+          onSave={onSave}
+          onDelete={onDelete}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function InitiativeForm({
+  viewer,
+  today,
+  initial,
+  onClose,
+  onAdd,
+  onSave,
+  onDelete,
+}: {
+  viewer: Person;
+  today: ISODate;
+  initial?: Initiative;
+  onClose: () => void;
+  onAdd?: (initiative: Initiative) => void;
+  onSave?: (id: string, fields: InitiativeFields) => void;
+  onDelete?: (id: string, keepTasks: boolean) => void;
+}) {
   const partner = people.find((p) => p !== viewer) ?? viewer;
   const nameOf = useNameOf();
-  const [title, setTitle] = useState("");
-  const [pillar, setPillar] = useState<Pillar>("Estudo");
-  const [owner, setOwner] = useState<Person>(viewer);
-  const [priority, setPriority] = useState<Priority>("media");
-  const [reward, setReward] = useState("");
-  const [shareChoice, setShareChoice] = useState(false);
+  const { tasks } = useAgenda();
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [pillar, setPillar] = useState<Pillar>(initial?.pillar ?? "Estudo");
+  const [owner, setOwner] = useState<Person>(initial?.owner ?? viewer);
+  const [priority, setPriority] = useState<Priority>(initial?.priority ?? "media");
+  const [reward, setReward] = useState(initial?.reward ?? "");
+  const [shareChoice, setShareChoice] = useState(initial?.shared ?? false);
   const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
 
   // Iniciativa de outra pessoa sempre fica visível para os dois.
   const forced = owner !== viewer;
+  const shared = forced || shareChoice;
+  // Deixar de ser da casa ou passar para outra pessoa tira a ligação das tarefas que não podem mais somar nas metas dela.
+  const lost = initial ? linksLost(tasks, initial, { owner, shared }) : [];
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -53,12 +178,16 @@ function InitiativeForm({ viewer, today, onClose, onAdd }: Omit<NewInitiativePro
       setError("Escreva o resultado que você quer alcançar.");
       return void titleRef.current?.focus();
     }
-    onAdd({
+    if (initial && onSave) {
+      onSave(initial.id, { title: title.trim(), pillar, owner, shared, priority, reward: reward.trim() });
+      return onClose();
+    }
+    onAdd?.({
       id: newId("i"),
       title: title.trim(),
       pillar,
       owner,
-      shared: forced || shareChoice,
+      shared,
       priority,
       start: today,
       reward: reward.trim(),
@@ -68,7 +197,41 @@ function InitiativeForm({ viewer, today, onClose, onAdd }: Omit<NewInitiativePro
   }
 
   return (
-    <FormFrame title="Nova iniciativa" submitLabel="Criar iniciativa" onClose={onClose} onSubmit={submit}>
+    <FormFrame
+      title={initial ? "Editar iniciativa" : "Nova iniciativa"}
+      submitLabel={initial ? "Salvar iniciativa" : "Criar iniciativa"}
+      onClose={onClose}
+      onSubmit={submit}
+      extra={
+        initial && onDelete && !confirmDelete ? (
+          <button type="button" className="capsule" onClick={() => setConfirmDelete(true)}>
+            Excluir iniciativa
+          </button>
+        ) : undefined
+      }
+    >
+      {initial && onDelete && confirmDelete && (
+        <DeleteBlock
+          label="Excluir iniciativa"
+          question={`Excluir a iniciativa ${initial.title}?`}
+          inside={
+            initial.epics.length === 0
+              ? "Ela não tem épicos."
+              : `${plural(initial.epics.length, "épico", "épicos")} e ${plural(
+                  initial.epics.reduce((n, e) => n + e.tasks.length, 0),
+                  "meta",
+                  "metas",
+                )} dela saem junto.`
+          }
+          goalIds={goalIdsOf(initial)}
+          partner={initial.shared ? nameOf(partner) : undefined}
+          onConfirm={(keep) => {
+            onDelete(initial.id, keep);
+            onClose();
+          }}
+          onBack={() => setConfirmDelete(false)}
+        />
+      )}
       <Field label="Resultado que você quer alcançar" error={error}>
         <input
           ref={titleRef}
@@ -131,19 +294,34 @@ function InitiativeForm({ viewer, today, onClose, onAdd }: Omit<NewInitiativePro
       </Field>
 
       <ShareBox
-        checked={forced || shareChoice}
+        checked={shared}
         forced={forced}
         onChange={setShareChoice}
         what="iniciativa"
         owner={nameOf(owner)}
         partner={nameOf(partner)}
       />
-      <p className="label -mt-2">Depois de criar, adicione os épicos: cada um com prazo, esforço e recompensa.</p>
+      {initial && initial.shared && !shared && (
+        <p role="note" className="label -mt-2 !text-warning">
+          Deixando de ser da casa, as tarefas de {nameOf(partner)} ligadas às metas dela deixam de somar e ficam na Agenda, sem a ligação
+          {lost.length > 0 ? ` (${plural(lost.length, "tarefa que você vê", "tarefas que você vê")})` : ""}.
+        </p>
+      )}
+      {initial && owner !== initial.owner && (
+        <p role="note" className="label -mt-2 !text-warning">
+          {nameOf(owner)} passa a ser {owner === viewer ? "quem cuida" : "o responsável"} desta iniciativa
+          {lost.length > 0
+            ? `; ${plural(lost.length, "tarefa ligada", "tarefas ligadas")} deixa${lost.length === 1 ? "" : "m"} de somar`
+            : ""}
+          .
+        </p>
+      )}
+      {!initial && <p className="label -mt-2">Depois de criar, adicione os épicos: cada um com prazo, esforço e recompensa.</p>}
     </FormFrame>
   );
 }
 
-// ---------- Novo épico ----------
+// ---------- Novo e editar épico ----------
 
 type NewEpicProps = {
   open: boolean;
@@ -161,25 +339,52 @@ export function NewEpicDialog({ open, onClose, onAdd, initiative, today }: NewEp
   );
 }
 
+type EditEpicProps = {
+  open: boolean;
+  onClose: () => void;
+  initiative: Initiative | null;
+  epic: Epic | null;
+  onSave: (epicId: string, fields: EpicFields) => void;
+  onDelete: (epicId: string, keepTasks: boolean) => void;
+};
+
+export function EditEpicDialog({ open, onClose, initiative, epic, onSave, onDelete }: EditEpicProps) {
+  return (
+    <Dialog open={open && !!initiative && !!epic} onClose={onClose} title="Editar épico">
+      {initiative && epic && (
+        <EpicForm initiative={initiative} today={initiative.start} initial={epic} onClose={onClose} onSave={onSave} onDelete={onDelete} />
+      )}
+    </Dialog>
+  );
+}
+
 type EpicErrors = { title?: string; deadline?: string; effort?: string };
 
 function EpicForm({
   initiative,
   today,
+  initial,
   onClose,
   onAdd,
+  onSave,
+  onDelete,
 }: {
   initiative: Initiative;
   today: ISODate;
+  initial?: Epic;
   onClose: () => void;
-  onAdd: (e: Epic) => void;
+  onAdd?: (e: Epic) => void;
+  onSave?: (epicId: string, fields: EpicFields) => void;
+  onDelete?: (epicId: string, keepTasks: boolean) => void;
 }) {
   const last = initiativeDeadline(initiative) ?? today;
-  const [title, setTitle] = useState("");
-  const [deadline, setDeadline] = useState(addMonths(last > today ? last : today, 1));
-  const [effort, setEffort] = useState("20");
-  const [reward, setReward] = useState("");
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [deadline, setDeadline] = useState(initial?.deadline ?? addMonths(last > today ? last : today, 1));
+  const [effort, setEffort] = useState(initial ? String(initial.effort) : "20");
+  const [reward, setReward] = useState(initial?.reward ?? "");
   const [errors, setErrors] = useState<EpicErrors>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const nameOf = useNameOf();
   const titleRef = useRef<HTMLInputElement>(null);
   const deadlineRef = useRef<HTMLInputElement>(null);
   const effortRef = useRef<HTMLInputElement>(null);
@@ -198,7 +403,11 @@ function EpicForm({
     if (next.title) return void titleRef.current?.focus();
     if (next.deadline) return void deadlineRef.current?.focus();
     if (next.effort) return void effortRef.current?.focus();
-    onAdd({
+    if (initial && onSave) {
+      onSave(initial.id, { title: title.trim(), deadline, effort: h, reward: reward.trim() });
+      return onClose();
+    }
+    onAdd?.({
       id: newId("e"),
       title: title.trim(),
       deadline,
@@ -210,7 +419,33 @@ function EpicForm({
   }
 
   return (
-    <FormFrame title="Novo épico" submitLabel="Adicionar épico" onClose={onClose} onSubmit={submit}>
+    <FormFrame
+      title={initial ? "Editar épico" : "Novo épico"}
+      submitLabel={initial ? "Salvar épico" : "Adicionar épico"}
+      onClose={onClose}
+      onSubmit={submit}
+      extra={
+        initial && onDelete && !confirmDelete ? (
+          <button type="button" className="capsule" onClick={() => setConfirmDelete(true)}>
+            Excluir épico
+          </button>
+        ) : undefined
+      }
+    >
+      {initial && onDelete && confirmDelete && (
+        <DeleteBlock
+          label="Excluir épico"
+          question={`Excluir o épico ${initial.title}?`}
+          inside={initial.tasks.length === 0 ? "Ele não tem metas." : `${plural(initial.tasks.length, "meta", "metas")} dele saem junto.`}
+          goalIds={goalIdsOf(initial)}
+          partner={initiative.shared ? nameOf(people.find((p) => p !== initiative.owner) ?? initiative.owner) : undefined}
+          onConfirm={(keep) => {
+            onDelete(initial.id, keep);
+            onClose();
+          }}
+          onBack={() => setConfirmDelete(false)}
+        />
+      )}
       <p className="-mt-2 text-body">
         Na iniciativa <span className="text-ink">{initiative.title}</span>. Concluir o épico é um marco da iniciativa.
       </p>
@@ -271,7 +506,7 @@ function EpicForm({
   );
 }
 
-// ---------- Nova meta do épico ----------
+// ---------- Nova e editar meta do épico ----------
 
 type NewGoalTaskProps = {
   open: boolean;
@@ -288,18 +523,68 @@ export function NewGoalTaskDialog({ open, onClose, onAdd, epic }: NewGoalTaskPro
   );
 }
 
+type EditGoalProps = {
+  open: boolean;
+  onClose: () => void;
+  initiative: Initiative | null;
+  epic: Epic | null;
+  goal: EpicTask | null;
+  onSave: (goalId: string, fields: GoalFields) => void;
+  onDelete: (goalId: string, keepTasks: boolean) => void;
+};
+
+export function EditGoalDialog({ open, onClose, initiative, epic, goal, onSave, onDelete }: EditGoalProps) {
+  return (
+    <Dialog open={open && !!epic && !!goal} onClose={onClose} title="Editar meta">
+      {epic && goal && (
+        <GoalTaskForm
+          epic={epic}
+          initial={goal}
+          shared={!!initiative?.shared}
+          owner={initiative?.owner}
+          onClose={onClose}
+          onSave={onSave}
+          onDelete={onDelete}
+        />
+      )}
+    </Dialog>
+  );
+}
+
 type TaskErrors = { title?: string; target?: string; unit?: string };
 
-function GoalTaskForm({ epic, onClose, onAdd }: { epic: Epic; onClose: () => void; onAdd: (t: EpicTask) => void }) {
-  const [title, setTitle] = useState("");
-  const [target, setTarget] = useState("1");
-  const [unit, setUnit] = useState("");
-  const [month, setMonth] = useState("");
+function GoalTaskForm({
+  epic,
+  initial,
+  shared,
+  owner,
+  onClose,
+  onAdd,
+  onSave,
+  onDelete,
+}: {
+  epic: Epic;
+  initial?: EpicTask;
+  shared?: boolean;
+  owner?: Person;
+  onClose: () => void;
+  onAdd?: (t: EpicTask) => void;
+  onSave?: (goalId: string, fields: GoalFields) => void;
+  onDelete?: (goalId: string, keepTasks: boolean) => void;
+}) {
+  const nameOf = useNameOf();
+  const { tasks } = useAgenda();
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [target, setTarget] = useState(initial ? String(initial.target) : "1");
+  const [unit, setUnit] = useState(initial?.unit ?? "");
+  const [month, setMonth] = useState(initial?.month ?? "");
   const [errors, setErrors] = useState<TaskErrors>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const targetRef = useRef<HTMLInputElement>(null);
   const unitRef = useRef<HTMLInputElement>(null);
   const clear = (key: keyof TaskErrors) => setErrors((er) => ({ ...er, [key]: undefined }));
+  const linkedCount = initial ? tasksLinkedTo(tasks, [initial.id]).length : 0;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -312,7 +597,11 @@ function GoalTaskForm({ epic, onClose, onAdd }: { epic: Epic; onClose: () => voi
     if (next.title) return void titleRef.current?.focus();
     if (next.target) return void targetRef.current?.focus();
     if (next.unit) return void unitRef.current?.focus();
-    onAdd({
+    if (initial && onSave) {
+      onSave(initial.id, { title: title.trim(), unit: unit.trim(), target: n, ...(month ? { month } : {}) });
+      return onClose();
+    }
+    onAdd?.({
       id: newId("t"),
       title: title.trim(),
       unit: unit.trim(),
@@ -324,7 +613,33 @@ function GoalTaskForm({ epic, onClose, onAdd }: { epic: Epic; onClose: () => voi
   }
 
   return (
-    <FormFrame title="Nova meta do épico" submitLabel="Adicionar meta" onClose={onClose} onSubmit={submit}>
+    <FormFrame
+      title={initial ? "Editar meta" : "Nova meta do épico"}
+      submitLabel={initial ? "Salvar meta" : "Adicionar meta"}
+      onClose={onClose}
+      onSubmit={submit}
+      extra={
+        initial && onDelete && !confirmDelete ? (
+          <button type="button" className="capsule" onClick={() => setConfirmDelete(true)}>
+            Excluir meta
+          </button>
+        ) : undefined
+      }
+    >
+      {initial && onDelete && confirmDelete && (
+        <DeleteBlock
+          label="Excluir meta"
+          question={`Excluir a meta ${initial.title}?`}
+          inside=""
+          goalIds={[initial.id]}
+          partner={shared && owner ? nameOf(people.find((p) => p !== owner) ?? owner) : undefined}
+          onConfirm={(keep) => {
+            onDelete(initial.id, keep);
+            onClose();
+          }}
+          onBack={() => setConfirmDelete(false)}
+        />
+      )}
       <p className="-mt-2 text-body">
         No épico <span className="text-ink">{epic.title}</span>. A meta tem um valor a atingir, e o avanço vem das tarefas concluídas na
         Agenda ou do que você registra à mão.
@@ -374,6 +689,12 @@ function GoalTaskForm({ epic, onClose, onAdd }: { epic: Epic; onClose: () => voi
           />
         </Field>
       </div>
+      {initial && linkedCount > 0 && unit.trim() !== initial.unit && (
+        <p role="note" className="label -mt-2 !text-warning">
+          Mudando a unidade, {plural(linkedCount, "tarefa ligada passa", "tarefas ligadas passam")} a somar de outro jeito: em horas, pelas
+          horas dela; nas outras unidades, pela quantidade dela.
+        </p>
+      )}
 
       <Field label="Mês da meta (opcional)" hint="Use para metas de um mês só, como 20 horas em janeiro.">
         <MonthField clearable value={month} onChange={(v) => setMonth(v)} />

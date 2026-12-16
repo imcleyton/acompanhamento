@@ -11,7 +11,7 @@ import { WealthChart } from "./wealth-chart";
 import { BemDialog } from "./wealth-dialogs";
 import { buildParcelas, financingState, monthOf, shiftMonth, type FinanceData } from "@/lib/finance";
 import { buildMovimentos, type Ativo, type Movimento } from "@/lib/invest";
-import { saveBem as saveBemAction } from "@/app/actions/wealth";
+import { removeBem as removeBemAction, restoreBem as restoreBemAction, saveBem as saveBemAction } from "@/app/actions/wealth";
 import { formatMonthYear, monthName, type ISODate } from "@/lib/dates";
 import { brl, brlc, pct } from "@/lib/format";
 import {
@@ -33,6 +33,7 @@ const signedPct = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(
 const bemIcon = (t: Bem["type"]) => (t === "imovel" ? House : t === "veiculo" ? Car : Package);
 
 type Dlg = null | "new" | { edit: string };
+type Notice = { text: string; undo?: () => void } | null;
 
 /** Tela Patrimônio: o que a casa tem, o que deve, como isso evolui e quanto custa manter cada bem. */
 export function WealthView({
@@ -58,7 +59,7 @@ export function WealthView({
   const { guard } = useScreenAccess();
   const [bens, setBens] = useState(initialBens);
   const [dlg, setDlg] = useState<Dlg>(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Notice>(null);
 
   // Com banco, cada mudança aparece na hora e é gravada em seguida, na ordem; se falhar, é desfeita e a tela avisa.
   const { persist, idle, busy, previewBlocks } = useSaveQueue();
@@ -74,7 +75,7 @@ export function WealthView({
 
   useEffect(() => {
     if (!notice) return;
-    const id = setTimeout(() => setNotice(""), 6000);
+    const id = setTimeout(() => setNotice(null), 8000);
     return () => clearTimeout(id);
   }, [notice]);
 
@@ -102,14 +103,48 @@ export function WealthView({
     const before = bens.find((x) => x.id === b.id);
     setBens((list) => (before ? list.map((x) => (x.id === b.id ? b : x)) : [...list, b]));
     const text = before ? `${b.name} atualizado.` : `${b.name} adicionado.`;
-    setNotice(text);
+    const note: Notice = { text };
+    setNotice(note);
     if (remote)
       persist(
         () => saveBemAction(b),
         () => {
           setBens((list) => (before ? list.map((x) => (x.id === b.id ? before : x)) : list.filter((x) => x.id !== b.id)));
           // O aviso de "adicionado" deixa de valer; o motivo aparece no aviso de erro.
-          setNotice((n) => (n === text ? "" : n));
+          setNotice((n) => (n === note ? null : n));
+        },
+      );
+  }
+
+  /**
+   * Exclui o bem. Em Finanças, o que estava ligado a ele (lançamentos e financiamentos) continua e só perde a ligação; o Desfazer
+   * traz o bem de volta e religa o que estava ligado.
+   */
+  function remove(gone: Bem) {
+    if (remote && previewBlocks()) return;
+    const titulos = finance.titulos.filter((t) => t.asset === gone.id).map((t) => t.id);
+    const financiamentos = finance.financiamentos.filter((f) => f.asset === gone.id).map((f) => f.id);
+    const drop = () => setBens((list) => list.filter((x) => x.id !== gone.id));
+    const back = () => setBens((list) => (list.some((x) => x.id === gone.id) ? list : [...list, gone]));
+    drop();
+    const note: Notice = {
+      text: `${gone.name} excluído.`,
+      undo: () => {
+        back();
+        if (remote)
+          persist(
+            () => restoreBemAction({ bem: gone, titulos, financiamentos }),
+            () => drop(),
+          );
+      },
+    };
+    setNotice(note);
+    if (remote)
+      persist(
+        () => removeBemAction(gone.id),
+        () => {
+          back();
+          setNotice((n) => (n === note ? null : n));
         },
       );
   }
@@ -135,8 +170,20 @@ export function WealthView({
         </button>
       </PageHeader>
 
-      <p role="status" className={notice ? "label mb-4 text-body" : "sr-only"}>
-        {notice}
+      <p role="status" className={notice ? "label mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-body" : "sr-only"}>
+        {notice?.text}
+        {notice?.undo && (
+          <button
+            type="button"
+            className="rounded-md text-accent hover:underline"
+            onClick={() => {
+              notice.undo?.();
+              setNotice({ text: "Desfeito." });
+            }}
+          >
+            Desfazer
+          </button>
+        )}
       </p>
 
       <div className="grid grid-cols-12 gap-4">
@@ -297,7 +344,18 @@ export function WealthView({
         parcelas e os aportes já lançados serão pagos.
       </p>
 
-      <BemDialog open={dlg !== null} onClose={() => setDlg(null)} onSave={save} bem={editing} defaultDate={today} />
+      <BemDialog
+        open={dlg !== null}
+        onClose={() => setDlg(null)}
+        onSave={save}
+        onDelete={remove}
+        uses={{
+          titulos: editing ? finance.titulos.filter((t) => t.asset === editing.id).length : 0,
+          financiamentos: editing ? fin.filter((f) => f.asset === editing.id).length : 0,
+        }}
+        bem={editing}
+        defaultDate={today}
+      />
     </>
   );
 }

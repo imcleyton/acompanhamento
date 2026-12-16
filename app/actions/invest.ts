@@ -13,6 +13,7 @@ import {
   checkMove,
   checkPrice,
   checkPriceState,
+  checkRestoreAtivo,
   checkUndoImport,
   checkWatch,
 } from "@/lib/invest-input";
@@ -131,6 +132,51 @@ export async function deleteAtivo(id: unknown): Promise<SaveResult> {
   if (ctx.error !== undefined) return fail(ctx.error);
   const { error } = await ctx.supabase.from("ativos").delete().eq("id", ok.value);
   return done(error);
+}
+
+/**
+ * Exclui um ativo da carteira. Os lançamentos dele caem junto; em Finanças, os aportes ligados a ele continuam lá e só perdem a
+ * ligação (o banco zera o vínculo). Já excluído em outro aparelho não é erro; sem permissão é.
+ */
+export async function removeAtivo(id: unknown): Promise<SaveResult> {
+  const ok = checkId(id);
+  if (ok.ok === false) return fail(ok.message);
+  const ctx = await context();
+  if (ctx.error !== undefined) return fail(ctx.error);
+  const del = await ctx.supabase.from("ativos").delete().eq("id", ok.value).select("id");
+  if (del.error) return fail(explain(del.error));
+  if (del.data && del.data.length > 0) return { ok: true };
+  const still = await ctx.supabase.from("ativos").select("id").eq("id", ok.value).maybeSingle();
+  return still.data ? fail(DENIED) : { ok: true };
+}
+
+/**
+ * Desfaz a exclusão de um ativo: o ativo (com o histórico de preços), os lançamentos dele e, em Finanças, a ligação dos aportes
+ * que apontavam para ele. Se os lançamentos não gravam, o ativo que acabou de voltar é tirado de novo.
+ */
+export async function restoreAtivo(input: unknown): Promise<SaveResult> {
+  const r = checkRestoreAtivo(input);
+  if (r.ok === false) return fail(r.message);
+  const ctx = await context();
+  if (ctx.error !== undefined) return fail(ctx.error);
+  const { ativo, movimentos, titulos } = r.value;
+  const blocked = missingOwner([ativo.owner], ctx.ids);
+  if (blocked) return blocked;
+  const back = await ctx.supabase.from("ativos").upsert(ativoToRow(ativo, ctx.ids), { onConflict: "id" });
+  if (back.error)
+    return fail(back.error.code === "23505" ? "Já existe outro ativo com esse código; não deu para desfazer." : explain(back.error));
+  if (movimentos.length > 0) {
+    const moves = await ctx.supabase.from("movimentos").upsert(movimentos.map(movimentoToRow), { onConflict: "id" });
+    if (moves.error) {
+      await ctx.supabase.from("ativos").delete().eq("id", ativo.id);
+      return fail(explain(moves.error));
+    }
+  }
+  if (titulos.length > 0) {
+    // Só quem edita Finanças religa os aportes; para os outros isto não muda nada e o ativo volta mesmo assim.
+    await ctx.supabase.from("titulos").update({ ativo_id: ativo.id }).in("id", titulos).is("ativo_id", null);
+  }
+  return { ok: true };
 }
 
 /** Nome, tipo, para que serve, titular e previsão de venda. Preço e histórico não são tocados. */

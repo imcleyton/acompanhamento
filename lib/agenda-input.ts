@@ -166,3 +166,43 @@ export function checkInitiative(v: unknown): Checked<Initiative> {
 export const checkPosition = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 10_000 ? v : 0);
 export const checkCurrent = (v: unknown): Checked<number> =>
   isNum(v, 0, 1_000_000_000) ? { ok: true, value: v } : fail("O andamento da meta não é válido.");
+
+// ---------- Editar e excluir ----------
+
+/** O que a janela Editar iniciativa muda: tudo menos a data de início e o que ela contém. */
+export type InitiativeEdit = Pick<Initiative, "id" | "title" | "pillar" | "priority" | "owner" | "shared" | "reward">;
+export function checkInitiativeEdit(v: unknown): Checked<InitiativeEdit> {
+  if (!isObj(v)) return fail("Iniciativa inválida.");
+  const r = checkInitiative({ ...v, start: "2027-01-01", epics: [] });
+  if (r.ok === false) return fail(r.message);
+  const { id, title, pillar, priority, owner, shared, reward } = r.value;
+  return { ok: true, value: { id, title, pillar, priority, owner, shared, reward } };
+}
+
+/** O que a janela Editar épico muda: tudo menos as metas dele. */
+export type EpicEdit = Pick<Epic, "id" | "title" | "deadline" | "effort" | "reward">;
+export function checkEpicEdit(v: unknown): Checked<EpicEdit> {
+  if (!isObj(v)) return fail("Épico inválido.");
+  const r = checkEpic({ ...v, tasks: [] });
+  if (r.ok === false) return fail(r.message);
+  const { id, title, deadline, effort, reward } = r.value;
+  return { ok: true, value: { id, title, deadline, effort, reward } };
+}
+
+/** O que a janela Editar meta muda: nome, unidade, alvo e mês. O andamento tem o seu próprio ajuste. */
+export type GoalEdit = Pick<EpicTask, "id" | "title" | "unit" | "target" | "month">;
+export function checkGoalEdit(v: unknown): Checked<GoalEdit> {
+  if (!isObj(v)) return fail("Meta inválida.");
+  const r = checkGoal({ ...v, current: 0 });
+  if (r.ok === false) return fail(r.message);
+  const { id, title, unit, target, month } = r.value;
+  return { ok: true, value: { id, title, unit, target, ...(month ? { month } : {}) } };
+}
+
+/** Excluir iniciativa, épico ou meta: o que se exclui e o que acontece com as tarefas da Agenda ligadas a ele. */
+export type Removal = { id: string; keepTasks: boolean };
+export function checkRemoval(v: unknown): Checked<Removal> {
+  if (!isObj(v) || typeof v.id !== "string" || !UUID.test(v.id)) return fail("Pedido inválido.");
+  if (typeof v.keepTasks !== "boolean") return fail("Pedido inválido.");
+  return { ok: true, value: { id: v.id, keepTasks: v.keepTasks } };
+}

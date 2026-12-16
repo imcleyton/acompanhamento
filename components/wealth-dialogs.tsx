@@ -15,21 +15,27 @@ import { moneyText } from "@/lib/money-mask";
 const uid = () => newId("b");
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
+/** O que em Finanças está ligado a um bem: continua lá depois de excluí-lo, só perde a ligação. */
+export type BemUses = { titulos: number; financiamentos: number };
+
 type Props = {
   open: boolean;
   onClose: () => void;
   onSave: (b: Bem) => void;
+  /** Exclui o bem (só na edição). */
+  onDelete?: (b: Bem) => void;
+  uses?: BemUses;
   /** O bem que está sendo editado; vazio para um bem novo. */
   bem?: Bem | null;
   defaultDate: ISODate;
 };
 
 /** Cadastro e edição de bem: nome, valor de compra e a taxa fixa de depreciação ou valorização. */
-export function BemDialog({ open, onClose, onSave, bem, defaultDate }: Props) {
+export function BemDialog({ open, onClose, onSave, onDelete, uses, bem, defaultDate }: Props) {
   const title = bem ? "Editar bem" : "Novo bem";
   return (
     <Dialog open={open} onClose={onClose} title={title}>
-      <BemForm title={title} bem={bem} defaultDate={defaultDate} onClose={onClose} onSave={onSave} />
+      <BemForm title={title} bem={bem} defaultDate={defaultDate} onClose={onClose} onSave={onSave} onDelete={onDelete} uses={uses} />
     </Dialog>
   );
 }
@@ -43,7 +49,8 @@ const pctText = (rate: number) =>
     .replace(/\.?0+$/, "")
     .replace(".", ",");
 
-function BemForm({ title, bem, defaultDate, onClose, onSave }: Omit<Props, "open"> & { title: string }) {
+function BemForm({ title, bem, defaultDate, onClose, onSave, onDelete, uses }: Omit<Props, "open"> & { title: string }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [name, setName] = useState(bem?.name ?? "");
   const [type, setType] = useState<BemType>(bem?.type ?? "imovel");
   const [owner, setOwner] = useState<Owner>(bem?.owner ?? "Casa");
@@ -108,7 +115,52 @@ function BemForm({ title, bem, defaultDate, onClose, onSave }: Omit<Props, "open
   }
 
   return (
-    <FormFrame title={title} submitLabel={bem ? "Salvar bem" : "Adicionar bem"} onClose={onClose} onSubmit={submit}>
+    <FormFrame
+      title={title}
+      submitLabel={bem ? "Salvar bem" : "Adicionar bem"}
+      onClose={onClose}
+      onSubmit={submit}
+      extra={
+        bem && onDelete && !confirmDelete ? (
+          <button type="button" className="capsule" onClick={() => setConfirmDelete(true)}>
+            Excluir bem
+          </button>
+        ) : undefined
+      }
+    >
+      {bem && onDelete && confirmDelete && (
+        <div role="group" aria-label="Excluir bem" className="grid gap-3 rounded-xl border border-danger p-4">
+          <p className="text-ink">
+            Excluir {bem.name}?
+            {uses && uses.titulos + uses.financiamentos > 0
+              ? ` Em Finanças, ${[
+                  uses.titulos > 0 ? (uses.titulos === 1 ? "1 lançamento" : `${uses.titulos} lançamentos`) : "",
+                  uses.financiamentos > 0 ? (uses.financiamentos === 1 ? "1 financiamento" : `${uses.financiamentos} financiamentos`) : "",
+                ]
+                  .filter(Boolean)
+                  .join(
+                    " e ",
+                  )} ligado${uses.titulos + uses.financiamentos === 1 ? "" : "s"} a ele continua${uses.titulos + uses.financiamentos === 1 ? "" : "m"} lá e só perde${uses.titulos + uses.financiamentos === 1 ? "" : "m"} a ligação; a dívida de um financiamento segue contando no patrimônio.`
+              : " Nada em Finanças está ligado a ele."}{" "}
+            Depois de excluir, dá para desfazer pelo aviso.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="capsule capsule-action"
+              onClick={() => {
+                onDelete(bem);
+                onClose();
+              }}
+            >
+              Excluir bem
+            </button>
+            <button type="button" className="capsule" onClick={() => setConfirmDelete(false)}>
+              Voltar
+            </button>
+          </div>
+        </div>
+      )}
       <Group label="Tipo">
         <Choice className="justify-self-start" label="Tipo" value={type} onChange={changeType} options={bemTypes} />
       </Group>

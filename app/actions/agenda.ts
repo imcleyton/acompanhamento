@@ -3,40 +3,13 @@
 // Gravações de Iniciativas e Agenda. Cada ação confere a sessão, recusa a prévia "Ver como", valida o que veio do navegador
 // (lib/agenda-input.ts) e grava com a identidade de quem está logado: quem pode gravar o quê é do banco (RLS), não desta camada.
 
-import { cookies } from "next/headers";
-import { houseKeeper, previewCookie, resolvePreview } from "@/lib/access";
 import { checkCurrent, checkEpic, checkGoal, checkIds, checkInitiative, checkPosition, checkTasks } from "@/lib/agenda-input";
 import { epicToRow, goalToRow, initiativeToRow, taskToRow } from "@/lib/supabase/mappers";
-import { getHouse, guestPerson } from "@/lib/supabase/house";
-import { createClient } from "@/lib/supabase/server";
-import { getSessionUser } from "@/lib/supabase/session";
+import { actionContext as context, explain, fail, type Db, type SaveResult } from "@/lib/supabase/action-context";
 import { UUID } from "@/lib/ids";
 import type { Person } from "@/lib/mock";
 
-export type SaveResult = { ok: true } | { ok: false; message: string };
-const fail = (message: string): SaveResult => ({ ok: false, message });
-
-type Db = Awaited<ReturnType<typeof createClient>>;
-type Context = { error: string } | { error?: undefined; supabase: Db; ids: Record<Person, string | null> };
-
-async function context(): Promise<Context> {
-  const me = await getSessionUser();
-  if (!me || !me.houseId || !me.role) return { error: "Sua sessão expirou. Entre de novo." };
-  const real = me.role === "keeper" ? houseKeeper : guestPerson;
-  const jar = await cookies();
-  if (resolvePreview(real, jar.get(previewCookie)?.value)) {
-    return { error: 'Na prévia "Ver como" nada é gravado. Saia da prévia para editar.' };
-  }
-  const house = await getHouse();
-  return { supabase: await createClient(), ids: house.ids };
-}
-
-function explain(error: { code?: string; message?: string }): string {
-  if (error.code === "42501") return "Você não tem permissão para fazer essa alteração.";
-  if (error.code === "23503") return "Algo ligado a esta alteração não existe mais. Recarregue a página.";
-  if (error.code === "23514" || error.code === "22P02") return "Um dos valores não é aceito pelo banco.";
-  return "O banco não respondeu. Tente de novo.";
-}
+export type { SaveResult };
 
 const ownerId = (ids: Record<Person, string | null>, owner: Person) => ids[owner];
 const noAccount = (owner: Person) => `A conta de ${owner} ainda não foi criada.`;

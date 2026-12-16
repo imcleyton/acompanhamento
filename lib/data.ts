@@ -12,6 +12,7 @@ import { reserveAt } from "./wealth";
 import { isVisibleTo, sumHours } from "./tasks";
 import type { Person } from "./mock";
 import { withAgenda } from "./initiatives";
+import { prioritiesFor } from "./reviews";
 import { isSupabaseConfigured } from "./supabase/config";
 import { defaultMesa, emptyFinance, periodLabels, systemToday, weekFor } from "./live";
 
@@ -33,9 +34,9 @@ export async function getSettings() {
   if (isSupabaseConfigured()) return (await import("./supabase/house")).readSettings();
   return mock.settings;
 }
-/** Meses de faturamento já fechados na revisão mensal, com o valor guardado. */
-export async function getClosings() {
-  if (live()) return [];
+/** Meses de faturamento já fechados na revisão mensal, com o valor guardado. São de cada pessoa (no banco, só de quem os fechou). */
+export async function getClosings(viewer: Person = mock.profile.name) {
+  if (live()) return (await (await import("./supabase/reviews")).readReviewsOf(viewer)).closings;
   return mock.monthClosings;
 }
 /**
@@ -56,9 +57,9 @@ export async function getInitiatives(viewer: Person = mock.profile.name) {
   const [list, tasks, today] = await Promise.all([getInitiativesBase(viewer), getTasks(viewer), getToday()]);
   return withAgenda(list, tasks, today);
 }
-/** As prioridades da semana são da revisão semanal de cada pessoa; só há as do Cleyton. */
+/** As prioridades da semana são da revisão semanal de cada pessoa. Nos dados de exemplo, só há as do Cleyton. */
 export async function getPriorities(viewer: Person = mock.profile.name) {
-  if (live()) return [];
+  if (live()) return prioritiesFor(await getReviews(viewer), await getToday());
   return viewer === mock.profile.name ? mock.priorities : [];
 }
 /** A semana do Painel com as tarefas de quem está usando. */
@@ -85,7 +86,7 @@ export async function getTasks(viewer: Person = mock.profile.name) {
 }
 /** As revisões são só de quem as escreveu. */
 export async function getReviews(viewer: Person = mock.profile.name) {
-  if (live()) return [];
+  if (live()) return (await (await import("./supabase/reviews")).readReviewsOf(viewer)).reviews;
   return mock.reviews.filter((r) => r.author === viewer);
 }
 /**

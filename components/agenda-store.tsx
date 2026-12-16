@@ -1,12 +1,12 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { READONLY_MESSAGE, useAccess } from "./access-provider";
+import { PREVIEW_MESSAGE, useRefreshOnReturn, useSaveQueue } from "./use-save-queue";
 import type { Epic, EpicTask, Initiative, Person, Task } from "@/lib/mock";
 import { withAgenda } from "@/lib/initiatives";
 import type { ISODate } from "@/lib/dates";
-import { createEpic, createGoal, createInitiative, deleteTasks, saveTasks, setGoalCurrent, type SaveResult } from "@/app/actions/agenda";
+import { createEpic, createGoal, createInitiative, deleteTasks, saveTasks, setGoalCurrent } from "@/app/actions/agenda";
 
 /**
  * A Agenda e as Iniciativas são uma coisa só: as duas telas leem e mudam este mesmo estado. Concluir uma tarefa ligada a
@@ -37,11 +37,6 @@ const Ctx = createContext<Store | null>(null);
 
 /** Quantas tarefas vão por gravação; o servidor aceita até 800. */
 const CHUNK = 400;
-/** Depois de uma gravação, por quanto tempo uma página nova do servidor ainda pode estar mais velha que ela. */
-const SETTLE_MS = 2000;
-/** Depois de quanto tempo com a aba escondida os dados são relidos ao voltar a ela. */
-const STALE_AFTER_MS = 60_000;
-export const PREVIEW_MESSAGE = 'Na prévia "Ver como" nada é gravado. Saia da prévia para editar.';
 
 const sameTask = (a: Task, b: Task) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -61,7 +56,6 @@ export function AgendaStoreProvider({
   remote?: boolean;
   children: ReactNode;
 }) {
-  const router = useRouter();
   const { canEdit, notify, preview } = useAccess();
   const canTasks = canEdit("agenda");
   const canInitiatives = canEdit("iniciativas");
@@ -82,33 +76,7 @@ export function AgendaStoreProvider({
   const initiatives = useMemo(() => withAgenda(base, tasks, today), [base, tasks, today]);
 
   // Gravações em fila: uma termina antes de a próxima começar, para o banco ver as coisas na ordem em que a pessoa as fez.
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const pending = useRef(0);
-  /** Quando a última gravação terminou: uma página mandada de novo logo depois pode ser mais velha que ela e não vale. */
-  const settledAt = useRef(0);
-  const persist = useCallback(
-    (run: () => Promise<SaveResult>, undo: () => void) => {
-      pending.current += 1;
-      queue.current = queue.current
-        .then(async () => {
-          let result: SaveResult;
-          try {
-            result = await run();
-          } catch {
-            result = { ok: false, message: "Sem conexão com o servidor. Confira a internet e tente de novo." };
-          }
-          if (!result.ok) {
-            undo();
-            notify(`Não consegui gravar: ${result.message}`);
-          }
-        })
-        .finally(() => {
-          pending.current -= 1;
-          settledAt.current = Date.now();
-        });
-    },
-    [notify],
-  );
+  const { persist, idle, busy } = useSaveQueue();
 
   // Com banco, a página que o servidor manda de novo (depois de "Ver como", ou de voltar à aba) vale mais que o estado daqui,
   // desde que não haja gravação em andamento nem tenha acabado de haver uma. Trocar de pessoa na prévia vale sempre.
@@ -117,26 +85,13 @@ export function AgendaStoreProvider({
     if (!remote) return;
     const changedViewer = lastViewer.current !== viewer;
     lastViewer.current = viewer;
-    if (!changedViewer && (pending.current > 0 || Date.now() - settledAt.current < SETTLE_MS)) return;
+    if (!changedViewer && !idle()) return;
     setTasks(initialTasks);
     setBase(initialInitiatives);
-  }, [remote, viewer, initialTasks, initialInitiatives, setTasks, setBase]);
+  }, [remote, viewer, initialTasks, initialInitiatives, setTasks, setBase, idle]);
 
   // Quem volta ao app depois de um tempo (o celular no bolso, a outra pessoa mexendo) vê o que mudou.
-  useEffect(() => {
-    if (!remote) return;
-    let hiddenAt = 0;
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        hiddenAt = Date.now();
-      } else if (hiddenAt && Date.now() - hiddenAt > STALE_AFTER_MS && pending.current === 0) {
-        hiddenAt = 0;
-        router.refresh();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [remote, router]);
+  useRefreshOnReturn(remote, busy);
 
   /** Barra a mudança quando a pessoa só pode ver, ou está na prévia (onde nada é gravado). */
   const allowed = useCallback(

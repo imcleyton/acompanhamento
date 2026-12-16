@@ -40,7 +40,7 @@ export default async function Painel() {
   const profile = { ...(await getProfile()), name: viewer };
   const [settings, closings, initiatives, priorities, week, reserve, todayIso, finance, bens, invest] = await Promise.all([
     getSettings(),
-    getClosings(),
+    getClosings(viewer),
     getInitiatives(viewer),
     getPriorities(viewer),
     getWeek(viewer),

@@ -110,7 +110,7 @@ export const wired: Record<ScreenId, boolean> = {
   painel: true,
   iniciativas: true,
   agenda: true,
-  revisoes: false,
+  revisoes: true,
   trading: false,
   financas: false,
   investimentos: false,

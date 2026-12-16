@@ -15,6 +15,7 @@ import {
   getWeek,
 } from "@/lib/data";
 import { monthViews, statusOf, weekSummary } from "@/lib/reviews";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 type Search = { aba?: string; mes?: string };
 
@@ -24,7 +25,7 @@ export default async function Revisoes({ searchParams }: { searchParams: Promise
   const profile = { ...(await getProfile()), name: viewer };
   const [settings, closings, initiatives, priorities, week, reviews, today, finance, bens, invest] = await Promise.all([
     getSettings(),
-    getClosings(),
+    getClosings(viewer),
     getInitiatives(viewer),
     getPriorities(viewer),
     getWeek(viewer),
@@ -68,6 +69,7 @@ export default async function Revisoes({ searchParams }: { searchParams: Promise
       reviews={reviews}
       initialTab={aba === "mensal" ? "mensal" : "semanal"}
       initialMonth={initialMonth}
+      remote={isSupabaseConfigured()}
     />
   );
 }

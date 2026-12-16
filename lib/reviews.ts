@@ -173,6 +173,10 @@ export function closeMonth(closings: MonthClosing[], view: MonthView, today: ISO
   return [...closings, closing].sort((a, b) => a.month.localeCompare(b.month));
 }
 
+/** Guarda um fechamento na lista, no lugar do que já houvesse do mesmo mês (usado ao desfazer uma reabertura). */
+export const putClosing = (closings: MonthClosing[], c: MonthClosing): MonthClosing[] =>
+  [...closings.filter((x) => x.month !== c.month), c].sort((a, b) => a.month.localeCompare(b.month));
+
 /** Reabre um mês fechado: o valor guardado deixa de valer e o mês volta a acompanhar os dados ao vivo. */
 export const reopenMonth = (closings: MonthClosing[], month: string): MonthClosing[] => closings.filter((c) => c.month !== month);
 
@@ -241,6 +245,13 @@ export const cleanPriorities = (list: string[]): string[] =>
     .map((p) => p.trim())
     .filter(Boolean)
     .slice(0, 3);
+
+/**
+ * As prioridades que valem esta semana: as da revisão semanal da semana anterior (cada revisão escolhe as da semana seguinte).
+ * Sem essa revisão, nenhuma.
+ */
+export const prioritiesFor = (list: Review[], today: ISODate): string[] =>
+  reviewOf(list, "Semanal", addDays(startOfWeek(today), -7))?.priorities ?? [];
 
 /** O primeiro dia em que o mês pode ser fechado: o seguinte ao último. */
 export const firstClosingDay = (view: Pick<MonthView, "lastDay">): ISODate => addDays(view.lastDay, 1);

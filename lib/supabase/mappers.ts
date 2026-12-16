@@ -2,7 +2,8 @@
 // Qualquer valor fora do formato volta ao padrão, tela por tela: um dado estragado nunca quebra a página.
 
 import { defaultMatrix, parseMatrix, type Matrix } from "../access";
-import type { Epic, EpicTask, Initiative, Person, Pillar, Priority, Task, TaskLink } from "../mock";
+import type { Answers, Epic, EpicTask, Initiative, Person, Pillar, Priority, Review, Task, TaskLink } from "../mock";
+import type { HouseSnapshot, MonthClosing } from "../painel";
 import { parseAccent, parseStoredProfile, sameProfile, type AccentId, type ProfileData } from "../profile";
 import { defaultSettings, type Settings } from "../settings";
 
@@ -285,4 +286,90 @@ export const goalToRow = (g: EpicTask, epicId: string, position: number) => ({
   current: g.current,
   month: g.month ?? null,
   position,
+});
+
+// ---------- Revisões e fechamento do mês ----------
+
+export type ReviewRow = {
+  id: string;
+  author_id: string;
+  kind: string;
+  period: string;
+  summary: string | null;
+  date: string;
+  key: string | null;
+  answers: unknown;
+  priorities: string[] | null;
+};
+export type ClosingRow = {
+  owner_id: string;
+  month: string;
+  salary: number | string;
+  trading: number | string;
+  closed_on: string;
+  house_snapshot: unknown;
+};
+
+const kinds: Review["kind"][] = ["Semanal", "Mensal", "Trimestral", "Anual"];
+const asKind = (v: unknown): Review["kind"] => ((kinds as unknown[]).includes(v) ? (v as Review["kind"]) : "Semanal");
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** As três respostas guardadas em jsonb; qualquer coisa fora do formato vira "sem respostas". */
+export function answersFromJson(v: unknown): Answers | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  return { worked: text(o.worked), blocked: text(o.blocked), change: text(o.change) };
+}
+
+/** A revisão como a tela a usa. Quem escreveu é sempre quem leu: o banco só entrega as revisões de quem está logado. */
+export function reviewFromRow(r: ReviewRow, author: Person): Review {
+  const answers = answersFromJson(r.answers);
+  const priorities = Array.isArray(r.priorities) ? r.priorities.filter((p) => typeof p === "string") : [];
+  return {
+    id: r.id,
+    kind: asKind(r.kind),
+    period: r.period,
+    summary: text(r.summary),
+    author,
+    date: r.date,
+    ...(r.key ? { key: r.key } : {}),
+    ...(answers ? { answers } : {}),
+    ...(priorities.length > 0 ? { priorities } : {}),
+  };
+}
+
+/** A revisão como se grava em reviews. `author_id` o banco põe sozinho (quem está logado). */
+export const reviewToRow = (r: Omit<Review, "author">) => ({
+  id: r.id,
+  kind: r.kind,
+  period: r.period,
+  summary: r.summary,
+  date: r.date,
+  key: r.key ?? null,
+  answers: r.answers ?? null,
+  priorities: r.priorities ?? [],
+});
+
+const cents = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
+
+/** A foto da casa guardada no fechamento; incompleta ou estragada vira "sem foto" e a tela usa a de agora. */
+export function houseFromJson(v: unknown): HouseSnapshot | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const o = v as Record<string, unknown>;
+  const [patrimonio, reserva, resultado, aporte] = [cents(o.patrimonio), cents(o.reserva), cents(o.resultado), cents(o.aporte)];
+  if (patrimonio === null || reserva === null || resultado === null || aporte === null) return undefined;
+  return { patrimonio, reserva, resultado, aporte };
+}
+
+export function closingFromRow(r: ClosingRow): MonthClosing {
+  const house = houseFromJson(r.house_snapshot);
+  return { month: r.month, salary: num(r.salary, 0), trading: num(r.trading, 0), closedOn: r.closed_on, ...(house ? { house } : {}) };
+}
+
+export const closingToRow = (c: MonthClosing) => ({
+  month: c.month,
+  salary: Math.round(c.salary),
+  trading: Math.round(c.trading),
+  closed_on: c.closedOn,
+  house_snapshot: c.house ?? null,
 });

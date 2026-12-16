@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "./page-header";
 import { Choice } from "./choice";
 import { FormFrame, Dialog } from "./dialog";
 import { WeekCard } from "./reviews-week";
 import { MonthDetail, MonthList } from "./reviews-month";
 import { AssistantCard, PastReviews } from "./reviews-list";
+import { deleteClosing, deleteReview, saveClosing, saveReview } from "@/app/actions/reviews";
 import { formatShort } from "@/lib/dates";
+import { newId } from "@/lib/ids";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import type { Answers, Review } from "@/lib/mock";
 import type { MonthClosing } from "@/lib/painel";
 import {
@@ -17,6 +20,7 @@ import {
   hasAnswers,
   monthlySummaryText,
   monthNumbers,
+  putClosing,
   reopenMonth,
   reviewOf,
   sortReviews,
@@ -27,6 +31,7 @@ import {
   type WeekSummary,
 } from "@/lib/reviews";
 import { useProfiles } from "./profile-provider";
+import { useRefreshOnReturn, useSaveQueue } from "./use-save-queue";
 
 type Tab = "semanal" | "mensal";
 const tabs: { value: Tab; label: string }[] = [
@@ -47,6 +52,7 @@ export function ReviewsView({
   reviews: initialReviews,
   initialTab,
   initialMonth,
+  remote = false,
 }: {
   today: string;
   goal: number;
@@ -58,6 +64,8 @@ export function ReviewsView({
   reviews: Review[];
   initialTab: Tab;
   initialMonth: string;
+  /** Verdadeiro quando as revisões vêm do banco e cada mudança é gravada nele. */
+  remote?: boolean;
 }) {
   const { current } = useProfiles();
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -65,12 +73,39 @@ export function ReviewsView({
   const [closings, setClosings] = useState(initialClosings);
   const [notice, setNotice] = useState<Notice>(null);
   const nextId = useRef(1);
+  const makeId = () => (isSupabaseConfigured() ? newId("rn") : `rn-${nextId.current++}`);
+
+  // Com banco, cada mudança aparece na hora e é gravada em seguida, na ordem; se falhar, é desfeita e a tela avisa.
+  const { persist, idle, busy, previewBlocks } = useSaveQueue();
+  /** Na prévia "Ver como" nada é gravado (sem banco, a prévia segue podendo experimentar, como antes). */
+  const blocked = () => remote && previewBlocks();
+
+  // A página que o servidor manda de novo (ao voltar ao app depois de um tempo) vale mais que o estado daqui, se nada estiver sendo gravado.
+  const seen = useRef({ reviews: initialReviews, closings: initialClosings });
+  useEffect(() => {
+    if (!remote) return;
+    if (seen.current.reviews === initialReviews && seen.current.closings === initialClosings) return;
+    if (!idle()) return;
+    seen.current = { reviews: initialReviews, closings: initialClosings };
+    setReviews(sortReviews(initialReviews));
+    setClosings(initialClosings);
+  }, [remote, initialReviews, initialClosings, idle]);
+  useRefreshOnReturn(remote, busy);
 
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => setNotice(null), 8000);
     return () => clearTimeout(id);
   }, [notice]);
+
+  // As trocas que se repetem: pôr uma revisão na lista, ou tirá-la / voltar à anterior.
+  const putReview = useCallback((r: Review) => setReviews((list) => upsertReview(list, r)), []);
+  const restoreReview = useCallback(
+    (id: string, previous?: Review) => setReviews((list) => (previous ? upsertReview(list, previous) : list.filter((x) => x.id !== id))),
+    [],
+  );
+  const addClosing = useCallback((c: MonthClosing) => setClosings((list) => putClosing(list, c)), []);
+  const dropClosing = useCallback((month: string) => setClosings((list) => reopenMonth(list, month)), []);
 
   // ---------- Semanal ----------
   const savedWeek = reviewOf(reviews, "Semanal", week.from);
@@ -85,11 +120,13 @@ export function ReviewsView({
       setWError("Escreva ao menos uma resposta para salvar a revisão.");
       return;
     }
+    if (blocked()) return;
     setWError("");
-    const before = { reviews, answers: wAnswers, priorities: wPriorities, editing: wEditing };
+    const before = { answers: wAnswers, priorities: wPriorities, editing: wEditing };
+    const previous = savedWeek;
     const r: Review = {
-      id: savedWeek?.id ?? `rn-${nextId.current++}`,
-      author: savedWeek?.author ?? current,
+      id: previous?.id ?? makeId(),
+      author: previous?.author ?? current,
       kind: "Semanal",
       period: week.label,
       summary: weeklySummaryText(week.hours, wAnswers),
@@ -98,15 +135,27 @@ export function ReviewsView({
       answers: wAnswers,
       priorities: cleanPriorities(wPriorities),
     };
-    setReviews((list) => upsertReview(list, r));
-    setWEditing(false);
+    const applyNew = () => {
+      putReview(r);
+      setWEditing(false);
+    };
+    // Se não gravar, volta ao que havia e deixa o que foi escrito de volta no formulário, para tentar de novo.
+    const rollback = () => {
+      restoreReview(r.id, previous);
+      setWAnswers(before.answers);
+      setWPriorities(before.priorities);
+      setWEditing(true);
+    };
+    applyNew();
+    if (remote) persist(() => saveReview(r), rollback);
     setNotice({
       text: "Revisão da semana salva.",
       undo: () => {
-        setReviews(before.reviews);
+        restoreReview(r.id, previous);
         setWAnswers(before.answers);
         setWPriorities(before.priorities);
         setWEditing(before.editing);
+        if (remote) persist(() => (previous ? saveReview(previous) : deleteReview(r.id)), applyNew);
       },
     });
   }
@@ -122,13 +171,15 @@ export function ReviewsView({
   function closeSelected() {
     const next = closeMonth(closings, view, today);
     if (next === closings) return;
-    const before = { closings, reviews };
+    if (blocked()) return;
+    const closing = next.find((c) => c.month === view.month);
+    if (!closing) return;
     const answers = draftOf(view.month);
     const n = monthNumbers(view, next);
-    const prevReview = reviewOf(reviews, "Mensal", view.month);
+    const previous = reviewOf(reviews, "Mensal", view.month);
     const r: Review = {
-      id: prevReview?.id ?? `rn-${nextId.current++}`,
-      author: prevReview?.author ?? current,
+      id: previous?.id ?? makeId(),
+      author: previous?.author ?? current,
       kind: "Mensal",
       period: view.label,
       summary: monthlySummaryText(n, goal, answers),
@@ -136,24 +187,73 @@ export function ReviewsView({
       key: view.month,
       ...(hasAnswers(answers) ? { answers } : {}),
     };
-    setClosings(next);
-    setReviews((list) => upsertReview(list, r));
+    const applyClose = () => {
+      addClosing(closing);
+      putReview(r);
+    };
+    const rollback = () => {
+      dropClosing(view.month);
+      restoreReview(r.id, previous);
+    };
+    applyClose();
+    if (remote) {
+      persist(async () => {
+        // O fechamento e a revisão do mês andam juntos: se a revisão não gravar, o fechamento também não fica.
+        const c = await saveClosing(closing);
+        if (!c.ok) return c;
+        const rv = await saveReview(r);
+        if (!rv.ok) {
+          await deleteClosing(view.month);
+          return rv;
+        }
+        return { ok: true };
+      }, rollback);
+    }
     setNotice({
       text: `${view.label} fechado.`,
       undo: () => {
-        setClosings(before.closings);
-        setReviews(before.reviews);
+        rollback();
+        if (remote) {
+          persist(async () => {
+            const d = await deleteClosing(view.month);
+            if (!d.ok) return d;
+            return previous ? saveReview(previous) : deleteReview(r.id);
+          }, applyClose);
+        }
       },
     });
   }
 
   function confirmReopen() {
     if (!reopen) return;
-    const before = closings;
+    const closing = closings.find((c) => c.month === reopen);
+    if (!closing) {
+      setReopen(null);
+      return;
+    }
+    if (blocked()) {
+      setReopen(null);
+      return;
+    }
     const label = months.find((m) => m.month === reopen)?.label ?? reopen;
-    setClosings(reopenMonth(closings, reopen));
+    dropClosing(closing.month);
     setReopen(null);
-    setNotice({ text: `${label} reaberto.`, undo: () => setClosings(before) });
+    if (remote)
+      persist(
+        () => deleteClosing(closing.month),
+        () => addClosing(closing),
+      );
+    setNotice({
+      text: `${label} reaberto.`,
+      undo: () => {
+        addClosing(closing);
+        if (remote)
+          persist(
+            () => saveClosing(closing),
+            () => dropClosing(closing.month),
+          );
+      },
+    });
   }
 
   const reopenView = months.find((m) => m.month === reopen);

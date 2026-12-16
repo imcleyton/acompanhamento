@@ -164,31 +164,34 @@ function AssetRow({
 
   return (
     <li className="border-t border-edge first:border-t-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={`ativo-${a.id}`}
-        onClick={() => onToggle(open ? null : a.id)}
-        className="grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-4 text-left hover:bg-raised sm:px-5"
-      >
-        <ChevronRight size={18} aria-hidden className={`mt-1 text-muted transition-transform ${open ? "rotate-90" : ""}`} />
-        <span className="min-w-0">
-          <span className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-ink">{a.ticker}</span>
-            {a.name !== a.ticker && <span className="truncate text-sm text-body">{a.name}</span>}
+      {/* A folga em volta do botão deixa o zoom do hover caber dentro do cartão, sem ser cortado. */}
+      <div className="px-2 py-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`ativo-${a.id}`}
+          onClick={() => onToggle(open ? null : a.id)}
+          className="row-zoom grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-start gap-x-3 px-2 py-3 text-left sm:px-3"
+        >
+          <ChevronRight size={18} aria-hidden className={`mt-1 text-muted transition-transform ${open ? "rotate-90" : ""}`} />
+          <span className="min-w-0">
+            <span className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-ink">{a.ticker}</span>
+              {a.name !== a.ticker && <span className="truncate text-sm text-body">{a.name}</span>}
+            </span>
+            <span className="mt-1.5 block">
+              <AtivoChips ativo={a} today={today} />
+            </span>
           </span>
-          <span className="mt-1.5 block">
-            <AtivoChips ativo={a} today={today} />
+          <span className="text-right">
+            <span className="block tabular-nums text-ink">{empty ? "Sem posição" : brlc(r.value)}</span>
+            {!empty && <Gain cents={r.pl} pct={r.plPct} className="text-sm" />}
+            <span className="label mt-0.5 block">
+              {periodLabel}: <Swing value={swing} />
+            </span>
           </span>
-        </span>
-        <span className="text-right">
-          <span className="block tabular-nums text-ink">{empty ? "Sem posição" : brlc(r.value)}</span>
-          {!empty && <Gain cents={r.pl} pct={r.plPct} className="text-sm" />}
-          <span className="label mt-0.5 block">
-            {periodLabel}: <Swing value={swing} />
-          </span>
-        </span>
-      </button>
+        </button>
+      </div>
 
       {open && (
         <div id={`ativo-${a.id}`} className="border-t border-edge bg-surface/40 px-4 py-4 sm:px-5 sm:pl-[52px]">

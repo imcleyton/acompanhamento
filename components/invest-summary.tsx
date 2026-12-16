@@ -23,6 +23,8 @@ import {
   type Row,
   type Totals,
 } from "@/lib/invest";
+import { MoneyInput } from "./money-input";
+import { moneyText } from "@/lib/money-mask";
 
 type Props = {
   rows: Row[];
@@ -187,7 +189,7 @@ export function SummaryTab({ rows, totals, movs, series, month, today, goal, res
                   <button
                     type="button"
                     onClick={() => onOpenAtivo(r.ativo.id)}
-                    className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-lg py-3 text-left hover:bg-raised"
+                    className="row-zoom grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 py-3 text-left"
                   >
                     <span className="min-w-0">
                       <span className="block truncate text-ink">{r.ativo.ticker}</span>
@@ -229,7 +231,7 @@ const colorOf = (c: string) => {
 };
 
 function GoalForm({ goal, onSave }: { goal: number; onSave: (cents: number) => void }) {
-  const [text, setText] = useState((goal / 100).toFixed(2).replace(".", ","));
+  const [text, setText] = useState(moneyText(goal));
   const [error, setError] = useState("");
 
   function submit(e: FormEvent) {
@@ -245,10 +247,9 @@ function GoalForm({ goal, onSave }: { goal: number; onSave: (cents: number) => v
       <label htmlFor="goal" className="label">
         Meta por mês
       </label>
-      <input
+      <MoneyInput
         id="goal"
         className="input"
-        inputMode="decimal"
         value={text}
         aria-invalid={error ? true : undefined}
         aria-describedby="goal-note"

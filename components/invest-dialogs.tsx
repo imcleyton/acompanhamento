@@ -25,10 +25,12 @@ import { newId } from "@/lib/ids";
 import { brlc, qtyFmt } from "@/lib/format";
 import { Select } from "./select";
 import { DateField } from "./date-field";
+import { MoneyInput } from "./money-input";
+import { moneyText } from "@/lib/money-mask";
 
 const uid = newId;
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
-const money = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+const money = moneyText;
 const NEW = "__novo__";
 
 /** O que a janela de lançamento abre já preenchido: um tipo, um ativo da carteira ou um papel da consulta. */
@@ -306,10 +308,9 @@ function MoveForm({ onClose, onSave, ativos, movs, today, preset }: Omit<MovePro
             </Select>
           </Field>
           <Field label="Valor recebido" error={errors.amount} hint={errors.amount ? undefined : "O valor líquido que caiu na conta."}>
-            <input
+            <MoneyInput
               ref={refs.amount}
               className="input"
-              inputMode="decimal"
               value={amount}
               placeholder="0,00"
               onChange={(e) => {
@@ -346,10 +347,9 @@ function MoveForm({ onClose, onSave, ativos, movs, today, preset }: Omit<MovePro
               />
             </Field>
             <Field label="Preço por unidade" error={errors.unit}>
-              <input
+              <MoneyInput
                 ref={refs.unit}
                 className="input"
-                inputMode="decimal"
                 value={unit}
                 placeholder="0,00"
                 onChange={(e) => {
@@ -367,7 +367,7 @@ function MoveForm({ onClose, onSave, ativos, movs, today, preset }: Omit<MovePro
                 : "Entram no custo da compra e abatem a venda."
             }
           >
-            <input className="input" inputMode="decimal" value={fees} placeholder="0,00" onChange={(e) => setFees(e.target.value)} />
+            <MoneyInput className="input" value={fees} placeholder="0,00" onChange={(e) => setFees(e.target.value)} />
           </Field>
         </>
       )}
@@ -423,10 +423,9 @@ function PriceForm({ ativo, today, onClose, onSave }: { ativo: Ativo; today: ISO
       </p>
       <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         <Field label="Preço por unidade" error={errors.price}>
-          <input
+          <MoneyInput
             ref={priceRef}
             className="input"
-            inputMode="decimal"
             value={price}
             onChange={(e) => {
               setPrice(e.target.value);

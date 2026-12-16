@@ -22,10 +22,12 @@ import {
 } from "@/lib/trading";
 import { DateField } from "./date-field";
 import { ComboField } from "./combo-field";
+import { MoneyInput } from "./money-input";
+import { moneyText } from "@/lib/money-mask";
 
 const uid = newId;
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
-const money = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+const money = moneyText;
 const pctText = (n: number) => String(n).replace(".", ",");
 const symbol = (m: Mercado) => (m === "brasil" ? "R$" : "US$");
 
@@ -260,10 +262,10 @@ function LancForm({
       <fieldset className="grid gap-4 rounded-2xl border border-edge p-4">
         <legend className="label px-1">{mercado === "brasil" ? "Valores em reais" : "Valores em dólar"}</legend>
         <Field label={`Resultado bruto (${sym})`} error={errors.bruto} hint="Antes de qualquer desconto. Pode ser negativo, como −85,00.">
-          <input
+          <MoneyInput
+            negative
             ref={refs.bruto}
             className="input"
-            inputMode="decimal"
             value={bruto}
             placeholder="Ex.: 289,40"
             onChange={(e) => {
@@ -274,10 +276,9 @@ function LancForm({
         </Field>
         <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
           <Field label={`Parte da mesa (${sym}, opcional)`} error={errors.mesa}>
-            <input
+            <MoneyInput
               ref={refs.mesa}
               className="input"
-              inputMode="decimal"
               value={mesa}
               placeholder="Ex.: 28,94"
               onChange={(e) => {
@@ -287,10 +288,9 @@ function LancForm({
             />
           </Field>
           <Field label={`Taxas e outros descontos (${sym}, opcional)`} error={errors.taxas}>
-            <input
+            <MoneyInput
               ref={refs.taxas}
               className="input"
-              inputMode="decimal"
               value={taxas}
               placeholder="Ex.: 14,00"
               onChange={(e) => {
@@ -320,10 +320,9 @@ function LancForm({
             error={errors.risco}
             hint="Quanto estava arriscado. Com ele, a tela mostra o resultado em R."
           >
-            <input
+            <MoneyInput
               ref={refs.risco}
               className="input"
-              inputMode="decimal"
               value={risco}
               placeholder="Ex.: 80,00"
               onChange={(e) => {
@@ -448,10 +447,9 @@ function CustoForm({
         />
       </Field>
       <Field label={`Valor (${symbol(mercado)})`} error={errors.amount}>
-        <input
+        <MoneyInput
           ref={refs.amount}
           className="input"
-          inputMode="decimal"
           value={amount}
           placeholder="Ex.: 165,00"
           onChange={(e) => {
@@ -548,10 +546,9 @@ function SaqueForm({
       </Field>
       <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         <Field label={`Valor recebido (${symbol(mercado)})`} error={errors.amount}>
-          <input
+          <MoneyInput
             ref={refs.amount}
             className="input"
-            inputMode="decimal"
             value={amount}
             placeholder="Ex.: 2.700,00"
             onChange={(e) => {
@@ -675,10 +672,9 @@ function MesaForm({ onClose, onSave, mesa, usdBrl, monthLabel }: Omit<MesaProps,
       </Field>
       <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         <Field label="Meta do mês (US$)" error={errors.goalMonth} hint="Líquido para você.">
-          <input
+          <MoneyInput
             ref={refs.goalMonth}
             className="input"
-            inputMode="decimal"
             value={goalMonth}
             onChange={(e) => {
               setGoalMonth(e.target.value);
@@ -687,10 +683,9 @@ function MesaForm({ onClose, onSave, mesa, usdBrl, monthLabel }: Omit<MesaProps,
           />
         </Field>
         <Field label="Meta por dia operado (US$)" error={errors.goalDay} hint="Líquido médio por dia.">
-          <input
+          <MoneyInput
             ref={refs.goalDay}
             className="input"
-            inputMode="decimal"
             value={goalDay}
             onChange={(e) => {
               setGoalDay(e.target.value);

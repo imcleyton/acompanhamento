@@ -9,6 +9,8 @@ import type { ISODate } from "@/lib/dates";
 import { newId } from "@/lib/ids";
 import { brlc } from "@/lib/format";
 import { DateField } from "./date-field";
+import { MoneyInput } from "./money-input";
+import { moneyText } from "@/lib/money-mask";
 
 const uid = () => newId("b");
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -46,7 +48,7 @@ function BemForm({ title, bem, defaultDate, onClose, onSave }: Omit<Props, "open
   const [type, setType] = useState<BemType>(bem?.type ?? "imovel");
   const [owner, setOwner] = useState<Owner>(bem?.owner ?? "Casa");
   const [acquired, setAcquired] = useState(bem?.acquired ?? defaultDate);
-  const [cost, setCost] = useState(bem ? (bem.cost / 100).toFixed(2).replace(".", ",") : "");
+  const [cost, setCost] = useState(bem ? moneyText(bem.cost) : "");
   const [direction, setDirection] = useState<Direction>(
     bem ? (bem.rate > 0 ? "valoriza" : "deprecia") : defaultRate.imovel > 0 ? "valoriza" : "deprecia",
   );
@@ -127,10 +129,9 @@ function BemForm({ title, bem, defaultDate, onClose, onSave }: Omit<Props, "open
 
       <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         <Field label="Valor de compra" error={errors.cost} hint={errors.cost ? undefined : "Com a entrada, não só o financiado."}>
-          <input
+          <MoneyInput
             ref={refs.cost}
             className="input"
-            inputMode="decimal"
             value={cost}
             placeholder="0,00"
             onChange={(e) => {

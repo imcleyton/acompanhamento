@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import { checkSettings, fields, groups, initialInputs, readouts, unitPrefix, type FieldId, type Settings, type Unit } from "@/lib/settings";
 import { Card, CardTitle } from "./ui";
 import { saveSettings } from "@/app/actions/house";
 import { Field } from "./dialog";
+import { MoneyInput } from "./money-input";
 
 const unitLabel: Record<Unit, string> = { reais: "R$", dolares: "US$", cotacao: "R$ por US$", percentual: "%" };
 
@@ -73,19 +74,26 @@ export function SettingsForm({ settings, remote = false }: { settings: Settings;
                 .map((f) => (
                   <div key={f.id} className="space-y-1.5" data-field={f.id}>
                     <Field label={`${f.label} (${unitLabel[f.unit]})`} error={touched[f.id] ? errors[f.id] : undefined} hint={f.hint}>
-                      <input
-                        className="input"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        value={inputs[f.id]}
-                        data-prefix={unitPrefix[f.unit]}
-                        onChange={(e) => {
-                          setInputs((cur) => ({ ...cur, [f.id]: e.target.value }));
-                          setTouched((t) => ({ ...t, [f.id]: true }));
-                          setMessage(null);
-                        }}
-                        onBlur={() => setTouched((t) => ({ ...t, [f.id]: true }))}
-                      />
+                      {(() => {
+                        const common = {
+                          className: "input",
+                          autoComplete: "off",
+                          value: inputs[f.id],
+                          "data-prefix": unitPrefix[f.unit],
+                          onChange: (e: ChangeEvent<HTMLInputElement>) => {
+                            setInputs((cur) => ({ ...cur, [f.id]: e.target.value }));
+                            setTouched((t) => ({ ...t, [f.id]: true }));
+                            setMessage(null);
+                          },
+                          onBlur: () => setTouched((t) => ({ ...t, [f.id]: true })),
+                        };
+                        // Dinheiro ganha o ponto de milhar enquanto se digita; cotação e percentual ficam como estavam.
+                        return f.unit === "reais" || f.unit === "dolares" ? (
+                          <MoneyInput {...common} decimals={f.decimals} />
+                        ) : (
+                          <input {...common} inputMode="decimal" />
+                        );
+                      })()}
                     </Field>
                     <p className="label" data-used-in>
                       Usado em{" "}

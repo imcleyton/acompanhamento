@@ -33,10 +33,12 @@ import type { Bem } from "@/lib/wealth";
 import type { Ativo } from "@/lib/invest";
 import { Select } from "./select";
 import { DateField, MonthField } from "./date-field";
+import { MoneyInput } from "./money-input";
+import { moneyText } from "@/lib/money-mask";
 
 export const uid = () => newId("n");
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
-const toInput = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+const toInput = moneyText;
 
 /** Categorias agrupadas, para a lista de escolha (as opções e os grupos, sem o campo). */
 export function categoryOptions(kind: Kind) {
@@ -333,10 +335,9 @@ function EntryForm({ cards, bens, ativos, defaultDate, saques, taxedSaques, taxR
       )}
 
       <Field label="Valor" error={errors.amount} hint={amountHint}>
-        <input
+        <MoneyInput
           ref={amountRef}
           className="input"
-          inputMode="decimal"
           value={amount}
           placeholder="0,00"
           onChange={(e) => {
@@ -358,9 +359,8 @@ function EntryForm({ cards, bens, ativos, defaultDate, saques, taxedSaques, taxR
                 : "Opcional. Lança junto uma despesa de imposto sobre a mesa, na mesma data. Dá para lançá-la depois, à parte."
           }
         >
-          <input
+          <MoneyInput
             className="input"
-            inputMode="decimal"
             value={taxText}
             placeholder="0,00"
             onChange={(e) => {
@@ -708,7 +708,7 @@ function LoanForm({
   const [description, setDescription] = useState(loan?.description ?? "");
   const [owner, setOwner] = useState<Owner>(loan?.owner ?? "Casa");
   const [asset, setAsset] = useState(loan ? (loan.asset ?? "") : (bens.find((b) => b.type === "veiculo")?.id ?? ""));
-  const [principal, setPrincipal] = useState(loan ? (loan.principal / 100).toFixed(2).replace(".", ",") : "");
+  const [principal, setPrincipal] = useState(loan ? moneyText(loan.principal) : "");
   const [count, setCount] = useState(loan ? String(loan.count) : "");
   const [first, setFirst] = useState(defaultDate);
   const [rate, setRate] = useState(loan ? ratePercentText(loan.rate) : "");
@@ -847,10 +847,9 @@ function LoanForm({
 
       <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         <Field label="Valor financiado" error={errors.principal}>
-          <input
+          <MoneyInput
             ref={refs.principal}
             className="input"
-            inputMode="decimal"
             value={principal}
             placeholder="0,00"
             onChange={(e) => {
@@ -891,9 +890,8 @@ function LoanForm({
           />
         </Field>
         <Field label="Ou o valor da parcela" hint="Com ele, o sistema descobre a taxa.">
-          <input
+          <MoneyInput
             className="input"
-            inputMode="decimal"
             value={pmt}
             placeholder="0,00"
             onChange={(e) => {

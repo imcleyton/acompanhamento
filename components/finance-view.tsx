@@ -486,7 +486,8 @@ export function FinanceView({
     setImportCard(cardId ?? data.cards[0]?.id ?? "");
     setDlg("import");
   };
-  const defaultDate = month === currentMonth ? today : `${month}-10`;
+  // Todo lançamento novo feito à mão vem com a data de hoje, em qualquer mês que se esteja olhando (muda-se a data se for outro dia).
+  const defaultDate = today;
   const openNewEntry = () => {
     setDraft(undefined);
     setDlg("entry");

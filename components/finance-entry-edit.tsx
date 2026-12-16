@@ -24,6 +24,8 @@ import type { Bem } from "@/lib/wealth";
 import type { Ativo } from "@/lib/invest";
 import { Select } from "./select";
 import { DateField } from "./date-field";
+import { MoneyInput } from "./money-input";
+import { moneyText } from "@/lib/money-mask";
 
 export type EditTarget = { tituloId: string; n: number };
 
@@ -40,7 +42,7 @@ type Props = {
 };
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
-const toInput = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+const toInput = moneyText;
 
 /** Janela de editar ou excluir um lançamento: uma conta, uma parcela ou um mês de uma conta que se repete. */
 export function EditEntryDialog(props: Props) {
@@ -353,10 +355,9 @@ function EditForm({ t, p, cards, bens, ativos, onClose, onSave, onDelete }: Prop
       )}
 
       <Field label={amountLabel} error={errors.amount} hint={amountHint}>
-        <input
+        <MoneyInput
           ref={refs.amount}
           className="input"
-          inputMode="decimal"
           value={amount}
           placeholder="0,00"
           onChange={(e) => {

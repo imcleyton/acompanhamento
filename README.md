@@ -42,6 +42,8 @@ Para conferir como fica publicado: `npm run build` e depois `npm start`.
 - Fontes: Manrope nos títulos e números, Inter no texto, instaladas pelo pacote `@fontsource`.
 - O menu é uma cápsula flutuante à esquerda e vira uma barra inferior no celular.
 - Barras de rolagem são finas, sem setas e sem trilho, nas duas cores (tokens `--scroll-thumb`). Nas janelas (`components/dialog.tsx`) a janela corta nos cantos arredondados e só o corpo (`.dialog-body`) rola, então a barra nunca quebra a forma.
+- **Campos de dinheiro** (`components/money-input.tsx`, regras em `lib/money-mask.ts`, com teste de unidade `mask_unit`): o ponto de milhar entra sozinho enquanto se digita (3000 vira 3.000; os centavos, com vírgula: 3000,5 vira 3.000,5; sem vírgula vale o valor inteiro). Máximo de 2 casas e 13 dígitos inteiros. Um ponto digitado (teclado numérico) vira vírgula quando ainda não há vírgula no campo; ao colar, o último separador é o decimal ("1.234,56" e "1234.56" viram 1.234,56). O cursor não pula ao digitar no meio. Só o resultado do Trading aceita o sinal de menos. Quem lê o valor continua sendo `parseMoney`, e os formulários que abrem para editar já mostram o valor com o ponto (`moneyText`). Letras e outros sinais não entram, então esses campos não chegam a mostrar o aviso de "use só números". Cotação do dólar, percentuais, quantidades e horas ficam como antes (sem máscara de milhar).
+- **Linha clicável de lista** (`.row-zoom` em `app/globals.css`): ao passar o mouse dá um leve zoom (1,2%) com uma sombra suave, sem trocar a cor de fundo. Só vale com mouse (no toque o hover "gruda") e, para quem pede menos movimento no aparelho, troca o zoom pelo fundo suave de antes. Usada nas linhas de Ativos e em "Para vender em breve", em Investimentos; o botão da linha de ativo fica dentro de uma folga (`px-2 py-1`) para o zoom não ser cortado pelo cartão.
 - **Controles do sistema, nenhum desenhado pelo navegador.** Lista de escolha (`components/select.tsx`, `Select`, mesmos filhos `<option>` e `<optgroup>` do `<select>`, mas `onChange` recebe o valor), campo de data e de mês (`components/date-field.tsx`, `DateField` e `MonthField`: digita-se `dd/mm/aaaa` com as barras entrando sozinhas, colar `2027-03-10` também vale, e o calendário em português abre pelo ícone), sugestões ao digitar (`components/combo-field.tsx`, `ComboField`), caixa de marcar, chave e botão de escolher arquivo (CSS global em `app/globals.css`). O campo de número perdeu as setinhas do navegador. Tudo isso usa os tokens de cor, então segue o tema claro, o escuro e a cor do sistema.
   - **No computador** a lista e o calendário abrem colados ao campo (em cima, quando não há lugar embaixo). **No celular** abrem como folha por baixo da tela (`components/popover.tsx`), com opções de pelo menos 48 px; as sugestões ao digitar ficam coladas ao campo, porque o teclado está aberto.
   - **Dentro de uma janela de formulário** a lista abre dentro da própria janela, porque o resto da página fica inerte enquanto ela está aberta. **Esc** fecha só a lista ou o calendário; o segundo Esc fecha a janela.
@@ -264,7 +266,27 @@ Hoje só a foto do perfil é um arquivo (e fica no navegador). Quando o Supabase
 5. **Cotação automática e assistente semanal:** provedor de cotações e botão "Pedir relatório" em Revisões, que ligam quando as chaves forem configuradas, no fim do projeto. As chaves (cotação e API da Anthropic) ficam só no servidor.
 6. **Notificações no celular:** depois que o app estiver publicado.
 
-Nunca coloque no app a chave de administrador (service role) do Supabase.
+## Ajustes anotados e ordem combinada (atualizado em 16/12/2026)
+
+**Ordem para fazer:**
+
+1. [x] **Ajustes pequenos (feitos em 16/12/2026):** hover da linha de ativo (leve zoom, sem trocar a cor), máscara de números nos campos de dinheiro (ponto de milhar automático) e data de hoje em todo lançamento novo de Finanças, em qualquer mês que se esteja vendo (Investimentos, Trading e Patrimônio já vinham com a data de hoje). Até 1º de janeiro de 2027 o "hoje" do sistema é 01/01/2027, como explicado em *A data*, acima.
+2. [ ] **Foto do perfil no Storage** e a **varredura de arquivos** (lembrete abaixo).
+3. [ ] **Salvar as migrações 01 a 07** em `supabase/migrations/` (exportadas do próprio banco; as de 08 a 12 já estão lá).
+4. [ ] **Backup diário automático** (proposta: GitHub Actions, uma cópia criptografada por dia; precisa que o Cleyton cadastre os segredos no GitHub, sem passar por conversa) e, junto, o botão "Exportar em CSV" se for útil.
+5. [ ] **Excluir ativo e bem** (Investimentos e Patrimônio) e **editar ou excluir iniciativa, épico e meta** (Iniciativas).
+6. [ ] **Composição da carteira** no Resumo de Investimentos (aportado, proventos e valorização).
+7. [ ] **Refino do Radar e dos Ativos.**
+8. [ ] **Revisões trimestral e anual.**
+9. [ ] **Saque do Trading aparecendo no Patrimônio.**
+
+**Com o Cleyton (não depende de mim):**
+
+- [ ] Testar a **importação de arquivo** em Investimentos (num segundo momento).
+- [ ] **Apagar os dados de teste** quando for começar a usar (iniciativa, tarefa, revisão, finanças, trading, ativos e bens) e voltar a meta de aporte (hoje R$ 1) a um valor real. O **reteste de segurança (RLS)** com dados reais é feito junto com essa limpeza.
+- [ ] **2FA na Vercel e no GitHub** (conta pessoal, só ele consegue; há passo a passo) e conferir que o repositório do GitHub está **Privado**.
+
+**Pode esperar (decisão do Cleyton):** salário líquido do holerite em Finanças; venda de bem e troca; importador do Trading (precisa de um arquivo de exemplo da plataforma); cotação automática e catálogo do Radar; relatório semanal do assistente; notificações no Android.
 
 ## Atalho no Windows
 

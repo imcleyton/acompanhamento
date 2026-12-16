@@ -121,13 +121,14 @@ export async function getInvestimentos() {
 export async function getTrading() {
   const settings = await getSettings();
   if (live()) {
+    const t = await (await import("./supabase/trading")).readTrading();
     return {
-      lancs: [],
-      custos: [],
-      saques: [],
-      notes: [],
-      mesa: defaultMesa(settings),
-      rates: {},
+      lancs: t.lancs,
+      custos: t.custos,
+      saques: t.saques,
+      notes: t.notes,
+      mesa: t.mesa ?? defaultMesa(settings),
+      rates: t.rates,
       defaultRate: settings.usdBrl,
       taxRef: settings.taxRef,
     };

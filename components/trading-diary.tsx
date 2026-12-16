@@ -97,8 +97,8 @@ export function LancRow({
 
 const emptyNote = (date: ISODate): DayNote => ({ date, plano: "", revisao: "", acertos: "", erros: "" });
 
-function NoteForm({ note, onSave }: { note: DayNote; onSave: (n: DayNote) => void }) {
-  const [draft, setDraft] = useState(note);
+function NoteForm({ note, initial, onSave }: { note: DayNote; initial: DayNote; onSave: (n: DayNote) => void }) {
+  const [draft, setDraft] = useState(initial);
   const dirty =
     draft.plano !== note.plano || draft.revisao !== note.revisao || draft.acertos !== note.acertos || draft.erros !== note.erros;
   const set = (k: "plano" | "revisao" | "acertos" | "erros") => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
@@ -148,6 +148,7 @@ export function DiaryTab({
   onEdit,
   onRemove,
   onNote,
+  draft,
 }: {
   /** O recorte do mercado escolhido: os totais vêm convertidos para a moeda da visão e as linhas mostram cada lançamento como foi feito. */
   scope: Scope;
@@ -159,6 +160,8 @@ export function DiaryTab({
   onEdit: (l: Lanc) => void;
   onRemove: (l: Lanc) => void;
   onNote: (n: DayNote) => void;
+  /** Anotações que não foram gravadas: o formulário do mesmo dia continua com esse texto, para tentar de novo. */
+  draft?: DayNote | null;
 }) {
   const m = useMoney();
   const operated = [...new Set(scope.lancs.map((l) => l.date))].sort();
@@ -262,7 +265,12 @@ export function DiaryTab({
 
       <Card>
         <CardTitle title="Anotações do dia" hint="plano antes, revisão depois" />
-        <NoteForm key={day + JSON.stringify(note)} note={note} onSave={onNote} />
+        <NoteForm
+          key={day + JSON.stringify(note) + (draft?.date === day ? JSON.stringify(draft) : "")}
+          note={note}
+          initial={draft?.date === day ? draft : note}
+          onSave={onNote}
+        />
       </Card>
     </div>
   );

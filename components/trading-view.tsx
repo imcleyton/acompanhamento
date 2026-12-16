@@ -1,7 +1,7 @@
 "use client";
 
 import { useScreenAccess } from "./access-provider";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { PageHeader } from "./page-header";
 import { Choice } from "./choice";
@@ -11,7 +11,22 @@ import { DiaryTab } from "./trading-diary";
 import { OpsTab, noOpFilters, type OpFilters } from "./trading-ops";
 import { AnalysisTab } from "./trading-analysis";
 import { CustoDialog, LancDialog, MesaDialog, SaqueDialog } from "./trading-dialogs";
+import { useRefreshOnReturn, useSaveQueue } from "./use-save-queue";
+import {
+  deleteCusto as deleteCustoAction,
+  deleteLanc as deleteLancAction,
+  deleteNote as deleteNoteAction,
+  deleteRate as deleteRateAction,
+  deleteSaque as deleteSaqueAction,
+  saveCusto as saveCustoAction,
+  saveLanc as saveLancAction,
+  saveMesa as saveMesaAction,
+  saveNote as saveNoteAction,
+  saveRate as saveRateAction,
+  saveSaque as saveSaqueAction,
+} from "@/app/actions/trading";
 import { formatShort, monthName, type ISODate } from "@/lib/dates";
+import { noteIsEmpty } from "@/lib/trading-input";
 import { money } from "@/lib/format";
 import {
   byAtivo,
@@ -43,7 +58,8 @@ const tabs: { value: Tab; label: string }[] = [
   { value: "analises", label: "Análises" },
 ];
 
-type Dlg = null | { kind: "lanc"; id?: string; date?: ISODate } | { kind: "custo" } | { kind: "saque" } | { kind: "mesa" };
+/** `draft`: o lançamento que não foi gravado, para a janela reabrir com o que a pessoa tinha preenchido. */
+type Dlg = null | { kind: "lanc"; id?: string; date?: ISODate; draft?: Lanc } | { kind: "custo" } | { kind: "saque" } | { kind: "mesa" };
 type Notice = { text: string; undo?: () => void } | null;
 
 /** Tela Trading: o diário da mesa. Só o Cleyton usa. */
@@ -57,6 +73,7 @@ export function TradingView({
   defaultRate,
   taxRef,
   today,
+  remote = false,
 }: {
   lancs: Lanc[];
   custos: Custo[];
@@ -67,6 +84,8 @@ export function TradingView({
   defaultRate: number;
   taxRef: number;
   today: ISODate;
+  /** Com o banco ligado, o que se muda aqui é gravado no servidor (a mudança aparece na hora e é desfeita se não gravar). */
+  remote?: boolean;
 }) {
   const { guard } = useScreenAccess();
   const [lancs, setLancs] = useState(initialLancs);
@@ -84,6 +103,52 @@ export function TradingView({
   const [opFilters, setOpFilters] = useState<OpFilters>(noOpFilters);
   const [dlg, setDlg] = useState<Dlg>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  /** As anotações do dia que não foram gravadas, para o formulário continuar com o texto escrito. */
+  const [lostNote, setLostNote] = useState<DayNote | null>(null);
+
+  // Com banco, cada mudança aparece na hora e é gravada em seguida, na ordem; se falhar, é desfeita e a tela avisa.
+  const { persist, idle, busy, previewBlocks } = useSaveQueue();
+  /** Na prévia "Ver como" nada é gravado (sem banco, a prévia segue podendo experimentar, como antes). */
+  const blocked = () => remote && previewBlocks();
+
+  // A página que o servidor manda de novo (ao voltar ao app depois de um tempo) vale mais que o estado daqui, se nada estiver sendo gravado.
+  const seen = useRef({
+    lancs: initialLancs,
+    custos: initialCustos,
+    saques: initialSaques,
+    notes: initialNotes,
+    mesa: initialMesa,
+    rates: initialRates,
+  });
+  useEffect(() => {
+    if (!remote) return;
+    const s = seen.current;
+    if (
+      s.lancs === initialLancs &&
+      s.custos === initialCustos &&
+      s.saques === initialSaques &&
+      s.notes === initialNotes &&
+      s.mesa === initialMesa &&
+      s.rates === initialRates
+    )
+      return;
+    if (!idle()) return;
+    seen.current = {
+      lancs: initialLancs,
+      custos: initialCustos,
+      saques: initialSaques,
+      notes: initialNotes,
+      mesa: initialMesa,
+      rates: initialRates,
+    };
+    setLancs(initialLancs);
+    setCustos(initialCustos);
+    setSaques(initialSaques);
+    setNotes(initialNotes);
+    setMesa(initialMesa);
+    setRates(initialRates);
+  }, [remote, initialLancs, initialCustos, initialSaques, initialNotes, initialMesa, initialRates, idle]);
+  useRefreshOnReturn(remote, busy);
 
   useEffect(() => {
     if (!notice) return;
@@ -110,63 +175,217 @@ export function TradingView({
     return `${l.ativo.trim() || "lançamento"} em ${formatShort(l.date)}`;
   }
 
+  // As trocas que se repetem: pôr um item na lista (novo ou no lugar do antigo) e tirá-lo.
+  const putLanc = (x: Lanc) =>
+    setLancs((list) => (list.some((y) => y.id === x.id) ? list.map((y) => (y.id === x.id ? x : y)) : [...list, x]));
+  const dropLanc = (id: string) => setLancs((list) => list.filter((x) => x.id !== id));
+  const putCusto = (x: Custo) => setCustos((list) => (list.some((y) => y.id === x.id) ? list : [...list, x]));
+  const dropCusto = (id: string) => setCustos((list) => list.filter((x) => x.id !== id));
+  const putSaque = (x: Saque) => setSaques((list) => (list.some((y) => y.id === x.id) ? list : [...list, x]));
+  const dropSaque = (id: string) => setSaques((list) => list.filter((x) => x.id !== id));
+  const putNote = (x: DayNote) =>
+    setNotes((list) => (list.some((y) => y.date === x.date) ? list.map((y) => (y.date === x.date ? x : y)) : [...list, x]));
+  const dropNote = (date: ISODate) => setNotes((list) => list.filter((x) => x.date !== date));
+
   function saveLanc(l: Lanc) {
+    if (blocked()) return;
     const before = lancs.find((x) => x.id === l.id);
-    setLancs((list) => (before ? list.map((x) => (x.id === l.id ? l : x)) : [...list, l]));
+    const restore = () => (before ? putLanc(before) : dropLanc(l.id));
+    putLanc(l);
+    // Se não gravar, volta ao que havia e reabre a janela com o que foi preenchido, para tentar de novo.
+    if (remote)
+      persist(
+        () => saveLancAction(l),
+        () => {
+          restore();
+          setDlg({ kind: "lanc", id: before?.id, draft: l });
+        },
+      );
     setNotice({
       text: `Lançamento de ${label(l)} ${before ? "atualizado" : "salvo"}.`,
-      undo: () => setLancs((list) => (before ? list.map((x) => (x.id === l.id ? before : x)) : list.filter((x) => x.id !== l.id))),
+      undo: () => {
+        restore();
+        if (remote)
+          persist(
+            () => (before ? saveLancAction(before) : deleteLancAction(l.id)),
+            () => putLanc(l),
+          );
+      },
     });
   }
 
   function removeLanc(l: Lanc) {
-    setLancs((list) => list.filter((x) => x.id !== l.id));
-    setNotice({ text: `Lançamento de ${label(l)} removido.`, undo: () => setLancs((list) => [...list, l]) });
+    if (blocked()) return;
+    dropLanc(l.id);
+    if (remote)
+      persist(
+        () => deleteLancAction(l.id),
+        () => putLanc(l),
+      );
+    setNotice({
+      text: `Lançamento de ${label(l)} removido.`,
+      undo: () => {
+        putLanc(l);
+        if (remote)
+          persist(
+            () => saveLancAction(l),
+            () => dropLanc(l.id),
+          );
+      },
+    });
   }
 
   function saveCusto(c: Custo) {
-    setCustos((list) => [...list, c]);
+    if (blocked()) return;
+    putCusto(c);
+    if (remote)
+      persist(
+        () => saveCustoAction(c),
+        () => dropCusto(c.id),
+      );
     setNotice({
       text: `Custo ${c.label} de ${money(moedaOf(c), c.cents)} registrado.`,
-      undo: () => setCustos((list) => list.filter((x) => x.id !== c.id)),
+      undo: () => {
+        dropCusto(c.id);
+        if (remote)
+          persist(
+            () => deleteCustoAction(c.id),
+            () => putCusto(c),
+          );
+      },
     });
   }
   function removeCusto(c: Custo) {
-    setCustos((list) => list.filter((x) => x.id !== c.id));
-    setNotice({ text: `Custo ${c.label} removido.`, undo: () => setCustos((list) => [...list, c]) });
+    if (blocked()) return;
+    dropCusto(c.id);
+    if (remote)
+      persist(
+        () => deleteCustoAction(c.id),
+        () => putCusto(c),
+      );
+    setNotice({
+      text: `Custo ${c.label} removido.`,
+      undo: () => {
+        putCusto(c);
+        if (remote)
+          persist(
+            () => saveCustoAction(c),
+            () => dropCusto(c.id),
+          );
+      },
+    });
   }
 
   function saveSaque(s: Saque) {
-    setSaques((list) => [...list, s]);
+    if (blocked()) return;
+    putSaque(s);
+    if (remote)
+      persist(
+        () => saveSaqueAction(s),
+        () => dropSaque(s.id),
+      );
     setNotice({
       text: `Saque de ${money(moedaOf(s), s.valor)} registrado.`,
-      undo: () => setSaques((list) => list.filter((x) => x.id !== s.id)),
+      undo: () => {
+        dropSaque(s.id);
+        if (remote)
+          persist(
+            () => deleteSaqueAction(s.id),
+            () => putSaque(s),
+          );
+      },
     });
   }
   function removeSaque(s: Saque) {
-    setSaques((list) => list.filter((x) => x.id !== s.id));
-    setNotice({ text: `Saque de ${money(moedaOf(s), s.valor)} removido.`, undo: () => setSaques((list) => [...list, s]) });
+    if (blocked()) return;
+    dropSaque(s.id);
+    if (remote)
+      persist(
+        () => deleteSaqueAction(s.id),
+        () => putSaque(s),
+      );
+    setNotice({
+      text: `Saque de ${money(moedaOf(s), s.valor)} removido.`,
+      undo: () => {
+        putSaque(s);
+        if (remote)
+          persist(
+            () => saveSaqueAction(s),
+            () => dropSaque(s.id),
+          );
+      },
+    });
   }
 
   function saveMesa(m: MesaSettings, usdBrl: number) {
-    const before = { mesa, rates };
+    if (blocked()) return;
+    const before = { mesa, rate: rates[month] as number | undefined };
+    const setRate = (v: number | undefined) =>
+      setRates((r) => {
+        const next = { ...r };
+        if (v === undefined) delete next[month];
+        else next[month] = v;
+        return next;
+      });
     setMesa(m);
-    setRates((r) => ({ ...r, [month]: usdBrl }));
+    setRate(usdBrl);
+    // O dólar do mês e os ajustes são gravações separadas: cada uma se desfaz sozinha se falhar.
+    if (remote) {
+      persist(
+        () => saveMesaAction(m),
+        () => setMesa(before.mesa),
+      );
+      persist(
+        () => saveRateAction({ month, rate: usdBrl }),
+        () => setRate(before.rate),
+      );
+    }
     setNotice({
       text: "Dados da mesa atualizados.",
       undo: () => {
         setMesa(before.mesa);
-        setRates(before.rates);
+        setRate(before.rate);
+        if (remote) {
+          persist(
+            () => saveMesaAction(before.mesa),
+            () => setMesa(m),
+          );
+          persist(
+            () => (before.rate === undefined ? deleteRateAction(month) : saveRateAction({ month, rate: before.rate })),
+            () => setRate(usdBrl),
+          );
+        }
       },
     });
   }
 
   function saveNote(n: DayNote) {
+    if (blocked()) return;
     const before = notes.find((x) => x.date === n.date);
-    setNotes((list) => (before ? list.map((x) => (x.date === n.date ? n : x)) : [...list, n]));
+    const restore = () => (before ? putNote(before) : dropNote(n.date));
+    setLostNote(null);
+    // Com banco, anotação toda em branco não se guarda: apaga a do dia.
+    if (remote && noteIsEmpty(n)) dropNote(n.date);
+    else putNote(n);
+    // Se não gravar, volta ao que havia e o formulário continua com o texto escrito.
+    if (remote)
+      persist(
+        () => saveNoteAction(n),
+        () => {
+          restore();
+          setLostNote(n);
+        },
+      );
     setNotice({
       text: `Anotações de ${formatShort(n.date)} salvas.`,
-      undo: () => setNotes((list) => (before ? list.map((x) => (x.date === n.date ? before : x)) : list.filter((x) => x.date !== n.date))),
+      undo: () => {
+        restore();
+        if (remote)
+          persist(
+            () => (before ? saveNoteAction(before) : deleteNoteAction(n.date)),
+            () => putNote(n),
+          );
+      },
     });
   }
 
@@ -245,6 +464,7 @@ export function TradingView({
             onEdit={(l) => setDlg({ kind: "lanc", id: l.id })}
             onRemove={guard(removeLanc)}
             onNote={saveNote}
+            draft={lostNote}
           />
         )}
         {tab === "operacoes" && (
@@ -269,7 +489,7 @@ export function TradingView({
         onClose={() => setDlg(null)}
         onSave={saveLanc}
         today={today}
-        lanc={editing}
+        lanc={(dlg?.kind === "lanc" ? dlg.draft : undefined) ?? editing}
         date={dlg?.kind === "lanc" ? dlg.date : undefined}
         ativos={ativos}
         setups={setups}

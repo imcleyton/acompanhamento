@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Choice } from "./choice";
 import { Dialog, Field, FormFrame, Group } from "./dialog";
 import { parseMoney } from "@/lib/finance";
+import { newId } from "@/lib/ids";
 import { parseQty } from "@/lib/invest";
 import type { ISODate } from "@/lib/dates";
 import { money as fmtMoney, qtyFmt, type Cur } from "@/lib/format";
@@ -22,7 +23,7 @@ import {
 import { DateField } from "./date-field";
 import { ComboField } from "./combo-field";
 
-const uid = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const uid = newId;
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const money = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 const pctText = (n: number) => String(n).replace(".", ",");

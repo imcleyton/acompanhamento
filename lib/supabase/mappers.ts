@@ -6,6 +6,7 @@ import type { Answers, Epic, EpicTask, Initiative, Person, Pillar, Priority, Rev
 import type { HouseSnapshot, MonthClosing } from "../painel";
 import { parseAccent, parseStoredProfile, sameProfile, type AccentId, type ProfileData } from "../profile";
 import { defaultSettings, type Settings } from "../settings";
+import type { Custo, DayNote, Direction, Lanc, Mercado, MesaSettings, Saque } from "../trading";
 
 export type ProfileRow = {
   id: string;
@@ -373,3 +374,120 @@ export const closingToRow = (c: MonthClosing) => ({
   closed_on: c.closedOn,
   house_snapshot: c.house ?? null,
 });
+
+// ---------- Trading ----------
+// Dinheiro em centavos (bigint no banco), na moeda do mercado. Campos opcionais do app são null no banco.
+
+export type TradingLancRow = {
+  id: string;
+  date: string;
+  time: string | null;
+  kind: string;
+  ativo: string | null;
+  setup: string | null;
+  dir: string | null;
+  qty: number | string;
+  bruto: number | string;
+  mesa: number | string;
+  taxas: number | string;
+  risco: number | string | null;
+  plano: boolean | null;
+  note: string | null;
+  mercado: string | null;
+};
+export type TradingCustoRow = { id: string; date: string; label: string; cents: number | string; mercado: string | null };
+export type TradingSaqueRow = { id: string; date: string; valor: number | string; usd_brl: number | string | null; mercado: string | null };
+export type TradingNoteRow = { date: string; plano: string | null; revisao: string | null; acertos: string | null; erros: string | null };
+export type TradingRateRow = { month: string; rate: number | string };
+export type TradingSettingsRow = { mesa_pct: number | string; goal_month: number | string; goal_day: number | string };
+
+const mercadoFromRow = (v: string | null | undefined): Mercado => (v === "brasil" ? "brasil" : "internacional");
+
+export function lancFromRow(r: TradingLancRow): Lanc {
+  const out: Lanc = {
+    id: r.id,
+    date: r.date,
+    kind: r.kind === "resumo" ? "resumo" : "operacao",
+    ativo: r.ativo ?? "",
+    setup: r.setup ?? "",
+    qty: num(r.qty, 0),
+    bruto: num(r.bruto, 0),
+    mesa: num(r.mesa, 0),
+    taxas: num(r.taxas, 0),
+    mercado: mercadoFromRow(r.mercado),
+  };
+  if (r.dir === "compra" || r.dir === "venda") out.dir = r.dir as Direction;
+  if (r.time) out.time = r.time;
+  if (r.risco !== null && r.risco !== undefined) out.risco = num(r.risco, 0);
+  if (typeof r.plano === "boolean") out.plano = r.plano;
+  if (r.note) out.note = r.note;
+  return out;
+}
+
+export function lancToRow(l: Lanc) {
+  return {
+    id: l.id,
+    date: l.date,
+    time: l.time ?? null,
+    kind: l.kind,
+    ativo: l.ativo,
+    setup: l.setup,
+    dir: l.dir ?? null,
+    qty: l.qty,
+    bruto: l.bruto,
+    mesa: l.mesa,
+    taxas: l.taxas,
+    risco: l.risco ?? null,
+    plano: l.plano ?? null,
+    note: l.note ?? null,
+    mercado: l.mercado ?? "internacional",
+  };
+}
+
+export const custoFromRow = (r: TradingCustoRow): Custo => ({
+  id: r.id,
+  date: r.date,
+  label: r.label,
+  cents: num(r.cents, 0),
+  mercado: mercadoFromRow(r.mercado),
+});
+export const custoToRow = (c: Custo) => ({ id: c.id, date: c.date, label: c.label, cents: c.cents, mercado: c.mercado ?? "internacional" });
+
+export function saqueFromRow(r: TradingSaqueRow): Saque {
+  const out: Saque = { id: r.id, date: r.date, valor: num(r.valor, 0), mercado: mercadoFromRow(r.mercado) };
+  if (r.usd_brl !== null && r.usd_brl !== undefined) out.usdBrl = num(r.usd_brl, 0);
+  return out;
+}
+export const saqueToRow = (s: Saque) => ({
+  id: s.id,
+  date: s.date,
+  valor: s.valor,
+  usd_brl: s.usdBrl ?? null,
+  mercado: s.mercado ?? "internacional",
+});
+
+export const noteFromRow = (r: TradingNoteRow): DayNote => ({
+  date: r.date,
+  plano: r.plano ?? "",
+  revisao: r.revisao ?? "",
+  acertos: r.acertos ?? "",
+  erros: r.erros ?? "",
+});
+export const noteToRow = (n: DayNote) => ({ date: n.date, plano: n.plano, revisao: n.revisao, acertos: n.acertos, erros: n.erros });
+
+export const mesaFromRow = (r: TradingSettingsRow): MesaSettings => ({
+  mesaPct: num(r.mesa_pct, 0),
+  goalMonth: num(r.goal_month, 0),
+  goalDay: num(r.goal_day, 0),
+});
+export const mesaToRow = (m: MesaSettings) => ({ mesa_pct: m.mesaPct, goal_month: m.goalMonth, goal_day: m.goalDay });
+
+/** O dólar de cada mês, como o app guarda: `{ "2027-03": 5.5 }`. Linha com valor estragado é ignorada. */
+export function ratesFromRows(rows: TradingRateRow[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    const n = num(r.rate, 0);
+    if (/^\d{4}-\d{2}$/.test(r.month) && n > 0) out[r.month] = n;
+  }
+  return out;
+}

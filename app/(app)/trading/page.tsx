@@ -1,5 +1,6 @@
 import { TradingView } from "@/components/trading-view";
 import { getToday, getTrading } from "@/lib/data";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export default async function Trading() {
   const [trading, today] = await Promise.all([getTrading(), getToday()]);
@@ -14,6 +15,7 @@ export default async function Trading() {
       defaultRate={trading.defaultRate}
       taxRef={trading.taxRef}
       today={today}
+      remote={isSupabaseConfigured()}
     />
   );
 }

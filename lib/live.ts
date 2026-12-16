@@ -112,7 +112,7 @@ export const wired: Record<ScreenId, boolean> = {
   agenda: true,
   revisoes: true,
   trading: true,
-  financas: false,
+  financas: true,
   investimentos: false,
   patrimonio: false,
   configuracoes: true,

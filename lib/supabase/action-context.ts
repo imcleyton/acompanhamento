@@ -31,6 +31,7 @@ export async function actionContext(): Promise<ActionContext> {
 export function explain(error: { code?: string; message?: string }): string {
   if (error.code === "42501") return "Você não tem permissão para fazer essa alteração.";
   if (error.code === "23503") return "Algo ligado a esta alteração não existe mais. Recarregue a página.";
+  if (error.code === "23505") return "Isso já está lançado (talvez em outro aparelho). Recarregue a página.";
   if (error.code === "23514" || error.code === "22P02") return "Um dos valores não é aceito pelo banco.";
   return "O banco não respondeu. Tente de novo.";
 }

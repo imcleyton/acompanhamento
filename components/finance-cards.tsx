@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Upload } from "lucide-react";
+import { Check, Pencil, Plus, Upload } from "lucide-react";
 import { Card } from "./ui";
 import { EditButton } from "./finance-accounts";
 import { categoryOf, monthOf, parcelaDetail, situationOf, type Card as CardData, type Fatura, type Parcela } from "@/lib/finance";
@@ -16,6 +16,8 @@ export function CardsTab({
   onToggleFatura,
   onEdit,
   onImport,
+  onNewCard,
+  onEditCard,
 }: {
   cards: CardData[];
   faturas: Fatura[];
@@ -24,9 +26,32 @@ export function CardsTab({
   onToggleFatura: (key: string) => void;
   onEdit?: (p: Parcela) => void;
   onImport: (cardId: string) => void;
+  onNewCard: () => void;
+  onEditCard: (card: CardData) => void;
 }) {
+  if (cards.length === 0) {
+    return (
+      <Card>
+        <h2 className="text-[20px] leading-[26px]">Nenhum cartão cadastrado</h2>
+        <p className="mt-2 text-body">
+          Cadastre o cartão com o dia em que a fatura fecha e o dia em que vence. Depois, as compras no cartão entram na fatura certa e dá
+          para importar o extrato.
+        </p>
+        <button type="button" className="capsule capsule-action mt-4" onClick={onNewCard}>
+          <Plus size={16} aria-hidden />
+          Novo cartão
+        </button>
+      </Card>
+    );
+  }
   return (
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div className="flex justify-end lg:col-span-2">
+        <button type="button" className="capsule" onClick={onNewCard}>
+          <Plus size={16} aria-hidden />
+          Novo cartão
+        </button>
+      </div>
       {cards.map((card) => {
         const mine = faturas.filter((f) => f.cardId === card.id);
         const current = mine.find((f) => monthOf(f.due) === month);
@@ -43,10 +68,16 @@ export function CardsTab({
                   Fecha dia {card.closingDay} · vence dia {card.dueDay}
                 </p>
               </div>
-              <button type="button" className="capsule" onClick={() => onImport(card.id)}>
-                <Upload size={16} aria-hidden />
-                Importar extrato
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="capsule" onClick={() => onEditCard(card)} aria-label={`Editar o cartão ${card.name}`}>
+                  <Pencil size={16} aria-hidden />
+                  Editar
+                </button>
+                <button type="button" className="capsule" onClick={() => onImport(card.id)}>
+                  <Upload size={16} aria-hidden />
+                  Importar extrato
+                </button>
+              </div>
             </header>
 
             {current && s ? (

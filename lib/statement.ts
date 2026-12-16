@@ -195,11 +195,18 @@ export function isDuplicate(row: StatementRow, titulos: Titulo[], cardId: string
 }
 
 /** Transforma as linhas escolhidas em títulos no cartão, todos na fatura do mês indicado. */
-export function titulosFromStatement(rows: StatementRow[], card: Card, faturaMonth: string, stamp: string): Titulo[] {
+export function titulosFromStatement(
+  rows: StatementRow[],
+  card: Card,
+  faturaMonth: string,
+  stamp: string,
+  /** Como dar o id de cada título. Com o banco ligado, são UUIDs; sem ele, o padrão é `${stamp}-${posição}`. */
+  makeId?: () => string,
+): Titulo[] {
   return rows.map((r, i): Titulo => {
     const inst = r.installment;
     return {
-      id: `${stamp}-${i}`,
+      id: makeId ? makeId() : `${stamp}-${i}`,
       kind: "pagar",
       description: r.description,
       category: r.category,

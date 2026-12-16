@@ -14,7 +14,8 @@ import type { Person } from "./mock";
 import { withAgenda } from "./initiatives";
 import { prioritiesFor } from "./reviews";
 import { isSupabaseConfigured } from "./supabase/config";
-import { defaultMesa, emptyFinance, periodLabels, systemToday, weekFor } from "./live";
+import { defaultMesa, periodLabels, systemToday, weekFor } from "./live";
+import { mercadoOf, saqueBrl } from "./trading";
 
 /** Banco ligado: produção, sem nenhum dado de exemplo. */
 const live = () => isSupabaseConfigured();
@@ -154,9 +155,23 @@ export async function getBens() {
  * o financeiro, então não há filtro de visibilidade aqui (no Supabase, a política de acesso é a da casa).
  */
 export async function getFinance() {
-  if (live()) return emptyFinance();
+  if (live()) return (await import("./supabase/finance")).readFinance();
   return mock.finance;
 }
+/**
+ * Os saques do Trading que ainda não viraram lançamento de "Retirada da mesa" em Finanças, do mais novo ao mais antigo, com o
+ * quanto cada um foi em reais. Quem não tem acesso ao Trading recebe a lista vazia (o banco não entrega as linhas): a Camila só
+ * vê em Finanças o lançamento já feito, com data e valor.
+ */
+export async function getSaquesLivres() {
+  const finance = await getFinance();
+  const launched = new Set(finance.titulos.flatMap((t) => (t.kind === "receber" && t.saqueId ? [t.saqueId] : [])));
+  const list = live()
+    ? await (await import("./supabase/finance")).readSaquesLivres(launched)
+    : tradingMock.saques.filter((s) => !launched.has(s.id)).sort((a, b) => b.date.localeCompare(a.date));
+  return list.map((s) => ({ id: s.id, date: s.date, brl: saqueBrl(s), mercado: mercadoOf(s), valor: s.valor, usdBrl: s.usdBrl ?? null }));
+}
+export type SaqueLivre = Awaited<ReturnType<typeof getSaquesLivres>>[number];
 
 // ---------- Cálculos (um lugar só para cada regra) ----------
 

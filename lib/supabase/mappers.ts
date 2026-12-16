@@ -7,6 +7,7 @@ import type { HouseSnapshot, MonthClosing } from "../painel";
 import { parseAccent, parseStoredProfile, sameProfile, type AccentId, type ProfileData } from "../profile";
 import { defaultSettings, type Settings } from "../settings";
 import type { Custo, DayNote, Direction, Lanc, Mercado, MesaSettings, Saque } from "../trading";
+import type { Card, Exception, Financiamento, Mode, Owner, Step, Titulo } from "../finance";
 
 export type ProfileRow = {
   id: string;
@@ -489,5 +490,159 @@ export function ratesFromRows(rows: TradingRateRow[]): Record<string, number> {
     const n = num(r.rate, 0);
     if (/^\d{4}-\d{2}$/.test(r.month) && n > 0) out[r.month] = n;
   }
+  return out;
+}
+
+// ---------- Finanças ----------
+// A casa é uma só: nas linhas, "Casa" é um responsável vazio (owner_id nulo) e cada pessoa é o id do perfil dela.
+
+export type CardRow = { id: string; name: string; owner_id: string | null; closing_day: number; due_day: number };
+export type TituloRow = {
+  id: string;
+  owner_id: string | null;
+  kind: string;
+  description: string;
+  category: string;
+  mode: string;
+  cents: number | string;
+  count: number;
+  from_n: number;
+  start_date: string;
+  until_date: string | null;
+  card_id: string | null;
+  fatura_month: string | null;
+  paid: unknown;
+  asset: string | null;
+  ativo_id: string | null;
+  saque_id: string | null;
+  exceptions: unknown;
+  steps: unknown;
+};
+export type FinanciamentoRow = {
+  id: string;
+  owner_id: string | null;
+  description: string;
+  asset: string | null;
+  principal: number | string;
+  rate: number | string;
+  count: number;
+  first_date: string;
+  paid: unknown;
+};
+export type FaturaPagaRow = { card_id: string; month: string; paid_on: string };
+
+/** Quem é o responsável: o id do perfil vira o nome; vazio ou desconhecido é "Casa". */
+export const ownerFromId = (id: string | null, byId: Record<string, Person>): Owner => (id ? (byId[id] ?? "Casa") : "Casa");
+export const ownerToId = (owner: Owner, ids: Record<Person, string | null>): string | null => (owner === "Casa" ? null : ids[owner]);
+
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** Os pagamentos guardados `{ "1": "2027-03-10" }`; o que não for data some. */
+function paidFromJson(v: unknown): Record<number, string> {
+  const out: Record<number, string> = {};
+  if (!isRec(v)) return out;
+  for (const [k, d] of Object.entries(v))
+    if (/^[1-9]\d*$/.test(k) && typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)) out[Number(k)] = d;
+  return out;
+}
+function mapFromJson<T>(v: unknown): Record<number, T> | undefined {
+  if (!isRec(v)) return undefined;
+  const out: Record<number, T> = {};
+  for (const [k, x] of Object.entries(v)) if (/^[1-9]\d*$/.test(k) && isRec(x)) out[Number(k)] = x as T;
+  return Object.keys(out).length ? out : undefined;
+}
+
+export const cardFromRow = (r: CardRow, byId: Record<string, Person>): Card => ({
+  id: r.id,
+  name: r.name,
+  owner: ownerFromId(r.owner_id, byId),
+  closingDay: num(r.closing_day, 1),
+  dueDay: num(r.due_day, 1),
+});
+export const cardToRow = (c: Card, ids: Record<Person, string | null>) => ({
+  id: c.id,
+  name: c.name,
+  owner_id: ownerToId(c.owner, ids),
+  closing_day: c.closingDay,
+  due_day: c.dueDay,
+});
+
+export function tituloFromRow(r: TituloRow, byId: Record<string, Person>): Titulo {
+  const out: Titulo = {
+    id: r.id,
+    kind: r.kind === "receber" ? "receber" : "pagar",
+    description: r.description,
+    category: r.category,
+    owner: ownerFromId(r.owner_id, byId),
+    mode: (r.mode === "parcelado" || r.mode === "mensal" ? r.mode : "avista") as Mode,
+    cents: num(r.cents, 0),
+    count: num(r.count, 1),
+    from: num(r.from_n, 1),
+    start: r.start_date,
+    paid: paidFromJson(r.paid),
+  };
+  if (r.until_date) out.until = r.until_date;
+  if (r.card_id) out.cardId = r.card_id;
+  if (r.fatura_month) out.faturaMonth = r.fatura_month;
+  if (r.asset) out.asset = r.asset;
+  if (r.ativo_id) out.ativoId = r.ativo_id;
+  if (r.saque_id) out.saqueId = r.saque_id;
+  const exceptions = mapFromJson<Exception>(r.exceptions);
+  if (exceptions) out.exceptions = exceptions;
+  const steps = mapFromJson<Step>(r.steps);
+  if (steps) out.steps = steps;
+  return out;
+}
+export const tituloToRow = (t: Titulo, ids: Record<Person, string | null>) => ({
+  id: t.id,
+  owner_id: ownerToId(t.owner, ids),
+  kind: t.kind,
+  description: t.description,
+  category: t.category,
+  mode: t.mode,
+  cents: t.cents,
+  count: t.count,
+  from_n: t.from,
+  start_date: t.start,
+  until_date: t.until ?? null,
+  card_id: t.cardId ?? null,
+  fatura_month: t.faturaMonth ?? null,
+  paid: t.paid,
+  asset: t.asset ?? null,
+  ativo_id: t.ativoId ?? null,
+  saque_id: t.saqueId ?? null,
+  exceptions: t.exceptions ?? {},
+  steps: t.steps ?? {},
+});
+
+export function financiamentoFromRow(r: FinanciamentoRow, byId: Record<string, Person>): Financiamento {
+  const out: Financiamento = {
+    id: r.id,
+    description: r.description,
+    owner: ownerFromId(r.owner_id, byId),
+    principal: num(r.principal, 0),
+    rate: num(r.rate, 0),
+    count: num(r.count, 1),
+    first: r.first_date,
+    paid: paidFromJson(r.paid),
+  };
+  if (r.asset) out.asset = r.asset;
+  return out;
+}
+export const financiamentoToRow = (f: Financiamento, ids: Record<Person, string | null>) => ({
+  id: f.id,
+  owner_id: ownerToId(f.owner, ids),
+  description: f.description,
+  asset: f.asset ?? null,
+  principal: f.principal,
+  rate: f.rate,
+  count: f.count,
+  first_date: f.first,
+  paid: f.paid,
+});
+
+/** Faturas pagas como o app guarda: `{ "cartão:mês": "data do pagamento" }`. */
+export function faturasPagasFromRows(rows: FaturaPagaRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of rows) out[`${r.card_id}:${r.month}`] = r.paid_on;
   return out;
 }

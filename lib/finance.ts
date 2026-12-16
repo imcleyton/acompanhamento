@@ -40,6 +40,7 @@ export const categories: Category[] = [
   { id: "educacao", label: "Educação", group: "fixa" },
   { id: "assinaturas", label: "Assinaturas", group: "fixa" },
   { id: "seguros", label: "Seguros e impostos", group: "fixa" },
+  { id: "imposto-mesa", label: "Imposto sobre a mesa", group: "fixa" },
   { id: "mercado", label: "Mercado", group: "variavel" },
   { id: "transporte", label: "Transporte", group: "variavel" },
   { id: "compras", label: "Compras", group: "variavel" },
@@ -128,6 +129,8 @@ export type Titulo = {
   asset?: string;
   /** Aporte: ativo em que o dinheiro foi aplicado. O aporte pago vira uma compra em Investimentos. */
   ativoId?: string;
+  /** Saque do Trading que originou este lançamento (a retirada da mesa e o imposto dela). Cada saque entra uma vez. */
+  saqueId?: string;
   /** Parcelas ou meses editados ou excluídos um a um, pelo número da parcela. */
   exceptions?: Record<number, Exception>;
   /** Só em "todo mês": mudanças que valem a partir de um mês e seguem até a próxima mudança. A chave é o número do mês. */

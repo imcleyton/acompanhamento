@@ -24,14 +24,19 @@ import {
 import { lastPaid, type LoanValues } from "@/lib/entries";
 import { isDuplicate, parseStatement, titulosFromStatement, type StatementRow } from "@/lib/statement";
 import { addMonths, formatShort, monthName, type ISODate } from "@/lib/dates";
-import { brlc } from "@/lib/format";
+import { brlc, money, pct } from "@/lib/format";
+import { houseKeeper } from "@/lib/access";
+import { taxOf } from "@/lib/trading";
+import { newId } from "@/lib/ids";
+import type { SaqueLivre } from "@/lib/data";
 import type { Bem } from "@/lib/wealth";
 import type { Ativo } from "@/lib/invest";
 import { Select } from "./select";
 import { DateField, MonthField } from "./date-field";
 
-export const uid = () => `n-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+export const uid = () => newId("n");
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+const toInput = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 
 /** Categorias agrupadas, para a lista de escolha (as opções e os grupos, sem o campo). */
 export function categoryOptions(kind: Kind) {
@@ -62,41 +67,55 @@ export function categoryOptions(kind: Kind) {
 type EntryProps = {
   open: boolean;
   onClose: () => void;
-  onAdd: (t: Titulo) => void;
+  /** Quase sempre um lançamento; uma retirada da mesa com imposto entra como dois, na mesma data. */
+  onAdd: (list: Titulo[]) => void;
   cards: Card[];
   bens: Bem[];
   ativos: Ativo[];
   defaultDate: ISODate;
+  /** Saques do Trading ainda não lançados (vazio para quem não tem acesso ao Trading). */
+  saques: SaqueLivre[];
+  /** Saques que já têm um imposto lançado, para não sugerir o imposto duas vezes. */
+  taxedSaques: string[];
+  /** Imposto de referência das Configurações, como fração (0,2 = 20%). */
+  taxRef: number;
+  /** O que a pessoa tinha preenchido quando a gravação falhou, para a janela reabrir igual. */
+  draft?: Titulo[];
 };
 
-export function NewEntryDialog({ open, onClose, onAdd, cards, bens, ativos, defaultDate }: EntryProps) {
+export function NewEntryDialog({ open, onClose, ...rest }: EntryProps) {
   return (
     <Dialog open={open} onClose={onClose} title="Novo lançamento">
-      <EntryForm cards={cards} bens={bens} ativos={ativos} defaultDate={defaultDate} onClose={onClose} onAdd={onAdd} />
+      <EntryForm {...rest} onClose={onClose} />
     </Dialog>
   );
 }
 
 type EntryErrors = { description?: string; amount?: string; count?: string; date?: string };
 
-function EntryForm({ cards, bens, ativos, defaultDate, onClose, onAdd }: Omit<EntryProps, "open">) {
-  const [kind, setKind] = useState<Kind>("pagar");
-  const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("outras-despesas");
-  const [amount, setAmount] = useState("");
-  const [mode, setMode] = useState<Mode>("avista");
-  const [count, setCount] = useState("2");
-  const [cardId, setCardId] = useState("");
-  const [date, setDate] = useState(defaultDate);
-  const [owner, setOwner] = useState<Owner>("Casa");
-  const [asset, setAsset] = useState(bens.find((b) => b.type === "veiculo")?.id ?? bens[0]?.id ?? "");
-  const [ativoId, setAtivoId] = useState("");
-  const [errors, setErrors] = useState<EntryErrors>({});
+function EntryForm({ cards, bens, ativos, defaultDate, saques, taxedSaques, taxRef, draft, onClose, onAdd }: Omit<EntryProps, "open">) {
+  const first = draft?.[0];
+  const [kind, setKind] = useState<Kind>(first?.kind ?? "pagar");
+  const [description, setDescription] = useState(first?.description ?? "");
+  const [category, setCategory] = useState(first?.category ?? "outras-despesas");
+  const [amount, setAmount] = useState(first ? toInput(first.cents) : "");
+  const [mode, setMode] = useState<Mode>(first?.mode ?? "avista");
+  const [count, setCount] = useState(first?.mode === "parcelado" ? String(first.count) : "2");
+  const [cardId, setCardId] = useState(first?.cardId ?? "");
+  const [date, setDate] = useState(first?.start ?? defaultDate);
+  const [owner, setOwner] = useState<Owner>(first?.owner ?? "Casa");
+  const [asset, setAsset] = useState(first?.asset ?? bens.find((b) => b.type === "veiculo")?.id ?? bens[0]?.id ?? "");
+  const [ativoId, setAtivoId] = useState(first?.ativoId ?? "");
+  // Retirada da mesa: o saque do Trading escolhido e o imposto. Sem mexer no imposto, ele acompanha a sugestão.
+  const [saqueId, setSaqueId] = useState(first?.saqueId ?? "");
+  const [tax, setTax] = useState(draft?.[1] ? toInput(draft[1].cents) : "");
+  const [taxTouched, setTaxTouched] = useState(!!draft);
+  const [errors, setErrors] = useState<EntryErrors & { tax?: string }>({});
   const descRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const countRef = useRef<HTMLInputElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
-  const clear = (key: keyof EntryErrors) => setErrors((e) => ({ ...e, [key]: undefined }));
+  const clear = (key: keyof EntryErrors | "tax") => setErrors((e) => ({ ...e, [key]: undefined }));
 
   const card = cards.find((c) => c.id === cardId);
   const isAporte = kind === "pagar" && (category === "aporte-reserva" || category === "aporte-investimento");
@@ -104,6 +123,28 @@ function EntryForm({ cards, bens, ativos, defaultDate, onClose, onAdd }: Omit<En
   const cents = parseMoney(amount);
   const n = Number(count);
   const validCount = Number.isInteger(n) && n >= 2 && n <= 60;
+
+  // Retirada da mesa à vista: pode vir de um saque do Trading e levar o imposto junto, na mesma data.
+  const saqueMode = kind === "receber" && category === "mesa" && mode === "avista";
+  const saque = saqueMode ? saques.find((s) => s.id === saqueId) : undefined;
+  const alreadyTaxed = !!saque && taxedSaques.includes(saque.id);
+  const suggested = saque && !alreadyTaxed && cents && cents > 0 ? taxOf(cents, taxRef) : 0;
+  const taxText = taxTouched ? tax : suggested > 0 ? toInput(suggested) : "";
+  const taxCents = taxText.trim() ? parseMoney(taxText) : 0;
+  const netCents = cents && cents > 0 && taxCents && taxCents > 0 && taxCents < cents ? cents - taxCents : null;
+
+  function pickSaque(id: string) {
+    setSaqueId(id);
+    setTaxTouched(false);
+    setTax("");
+    const s = saques.find((x) => x.id === id);
+    if (!s) return;
+    setDate(s.date);
+    setOwner(houseKeeper);
+    setDescription((d) => (d.trim() ? d : "Retirada da mesa"));
+    setAmount(s.brl > 0 ? toInput(s.brl) : "");
+    setErrors({});
+  }
 
   function changeKind(k: Kind) {
     setKind(k);
@@ -137,32 +178,57 @@ function EntryForm({ cards, bens, ativos, defaultDate, onClose, onAdd }: Omit<En
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const next: EntryErrors = {};
+    const next: EntryErrors & { tax?: string } = {};
     if (!description.trim()) next.description = "Escreva uma descrição, como Condomínio ou Notebook.";
     if (!cents || cents <= 0) next.amount = "Informe o valor, como 1.234,56.";
     if (mode === "parcelado" && !validCount) next.count = "Use de 2 a 60 parcelas.";
     if (!isDate(date)) next.date = "Escolha uma data.";
+    if (saqueMode && taxCents === null) next.tax = "Informe o imposto, como 50,00, ou deixe em branco.";
+    else if (saqueMode && taxCents && cents && taxCents >= cents) next.tax = "O imposto precisa ser menor que a retirada.";
     setErrors(next);
     if (next.description) return void descRef.current?.focus();
     if (next.amount) return void amountRef.current?.focus();
     if (next.count) return void countRef.current?.focus();
     if (next.date) return void dateRef.current?.focus();
-    onAdd({
-      id: uid(),
-      kind,
-      description: description.trim(),
-      category,
-      owner,
-      mode,
-      cents: cents as number,
-      count: mode === "parcelado" ? n : 1,
-      from: 1,
-      start: date,
-      cardId: card?.id,
-      paid: {},
-      asset: category === "manutencao" && asset ? asset : undefined,
-      ativoId: isAporte && ativoId ? ativoId : undefined,
-    });
+    if (next.tax) return;
+    // A retirada que veio de um saque do Trading já aconteceu: ela e o imposto entram pagos, no dia escolhido.
+    const paid: Record<number, string> = saque ? { 1: date } : {};
+    const list: Titulo[] = [
+      {
+        id: uid(),
+        kind,
+        description: description.trim(),
+        category,
+        owner,
+        mode,
+        cents: cents as number,
+        count: mode === "parcelado" ? n : 1,
+        from: 1,
+        start: date,
+        cardId: card?.id,
+        paid,
+        asset: category === "manutencao" && asset ? asset : undefined,
+        ativoId: isAporte && ativoId ? ativoId : undefined,
+        saqueId: saque?.id,
+      },
+    ];
+    if (saqueMode && taxCents && taxCents > 0) {
+      list.push({
+        id: uid(),
+        kind: "pagar",
+        description: "Imposto sobre a mesa",
+        category: "imposto-mesa",
+        owner,
+        mode: "avista",
+        cents: taxCents,
+        count: 1,
+        from: 1,
+        start: date,
+        paid,
+        saqueId: saque?.id,
+      });
+    }
+    onAdd(list);
     onClose();
   }
 
@@ -221,6 +287,31 @@ function EntryForm({ cards, bens, ativos, defaultDate, onClose, onAdd }: Omit<En
         )}
       </div>
 
+      {saqueMode && saques.length > 0 && (
+        <Field
+          label="Saque do Trading"
+          hint={
+            saque && saque.brl === 0
+              ? "Este saque está sem o dólar do dia no Trading. Informe o valor em reais."
+              : "Escolha um saque para trazer o valor em reais e a data. Só aparecem os que ainda não viraram lançamento."
+          }
+        >
+          <Select value={saque?.id ?? ""} onChange={pickSaque}>
+            <option value="">Nenhum (lançar à mão)</option>
+            {saques.map((s) => (
+              <option key={s.id} value={s.id}>
+                {formatShort(s.date)} ·{" "}
+                {s.mercado === "brasil"
+                  ? brlc(s.valor)
+                  : s.brl > 0
+                    ? `${money("USD", s.valor)} ≈ ${brlc(s.brl)}`
+                    : `${money("USD", s.valor)} (sem dólar do dia)`}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+
       {isAporte && (
         <Field
           label="Ativo comprado"
@@ -254,6 +345,37 @@ function EntryForm({ cards, bens, ativos, defaultDate, onClose, onAdd }: Omit<En
           }}
         />
       </Field>
+
+      {saqueMode && (
+        <Field
+          label="Imposto desta retirada"
+          error={errors.tax}
+          hint={
+            alreadyTaxed
+              ? "O imposto deste saque já foi lançado."
+              : saque
+                ? `Sugestão: ${pct(taxRef * 100)} do valor. Pode mudar ou apagar.`
+                : "Opcional. Lança junto uma despesa de imposto sobre a mesa, na mesma data. Dá para lançá-la depois, à parte."
+          }
+        >
+          <input
+            className="input"
+            inputMode="decimal"
+            value={taxText}
+            placeholder="0,00"
+            onChange={(e) => {
+              setTax(e.target.value);
+              setTaxTouched(true);
+              clear("tax");
+            }}
+          />
+        </Field>
+      )}
+      {saqueMode && netCents !== null && (
+        <p className="label -mt-2 text-body" aria-live="polite">
+          Entram {brlc(cents as number)}, saem {brlc(taxCents as number)} de imposto: líquido no caixa {brlc(netCents)}.
+        </p>
+      )}
 
       <Group label="Como">
         <Choice
@@ -378,7 +500,7 @@ function ImportForm({ onClose, onImport, cards, titulos, defaultCardId, defaultM
 
   function read(e: FormEvent) {
     e.preventDefault();
-    if (!card) return setError("Escolha o cartão.");
+    if (!card) return setError(cards.length === 0 ? "Cadastre um cartão primeiro, na aba Cartões." : "Escolha o cartão.");
     if (!validMonth) return setError("Escolha o mês da fatura.");
     if (!text.trim()) return setError("Escolha o arquivo do extrato ou cole o texto dele.");
     const r = parseStatement(text);
@@ -399,7 +521,7 @@ function ImportForm({ onClose, onImport, cards, titulos, defaultCardId, defaultM
     if (!card || !rows) return;
     const chosen = rows.filter((r) => r.on);
     if (chosen.length === 0) return setError("Marque ao menos uma linha para importar.");
-    onImport({ titulos: titulosFromStatement(chosen, card, month, uid()), card, faturaMonth: month });
+    onImport({ titulos: titulosFromStatement(chosen, card, month, uid(), uid), card, faturaMonth: month });
     onClose();
   }
 
@@ -410,13 +532,14 @@ function ImportForm({ onClose, onImport, cards, titulos, defaultCardId, defaultM
           Baixe o extrato da fatura no aplicativo do cartão, em CSV, e envie aqui. O sistema não se conecta ao banco e não guarda senhas.
         </p>
         <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-          <Field label="Cartão">
+          <Field label="Cartão" hint={cards.length === 0 ? "Nenhum cartão cadastrado. Cadastre na aba Cartões." : undefined}>
             <Select value={cardId} onChange={(v) => setCardId(v)}>
               {cards.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
+              {cards.length === 0 && <option value="">Nenhum cartão</option>}
             </Select>
           </Field>
           <Field label="Mês da fatura" hint={card && validMonth ? `Vence em ${formatShort(faturaDue(card, month))}.` : undefined}>

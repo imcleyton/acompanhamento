@@ -21,11 +21,12 @@ import {
   type Quote,
 } from "@/lib/invest";
 import { formatShort, type ISODate } from "@/lib/dates";
+import { newId } from "@/lib/ids";
 import { brlc, qtyFmt } from "@/lib/format";
 import { Select } from "./select";
 import { DateField } from "./date-field";
 
-const uid = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const uid = newId;
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const money = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 const NEW = "__novo__";

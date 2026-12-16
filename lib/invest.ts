@@ -344,10 +344,24 @@ export const qtyOf = (movs: Movimento[], ativoId: string, d: ISODate) =>
     d,
   ).qty;
 
-/** O ativo com um preço novo: entra no histórico (trocando o do mesmo dia) e, se for o mais recente, vira o preço atual. */
+/**
+ * O que um preço novo muda num papel: entra no histórico (trocando o do mesmo dia) e, se for o mais recente, vira o preço atual.
+ * Uma regra só, usada pela tela e pelo servidor (que refaz a conta em cima do que está no banco, para não apagar o que outro
+ * aparelho gravou).
+ */
+export function priceUpdate(cur: Pick<Quote, "price" | "priceDate" | "history">, cents: number, date: ISODate) {
+  const history = [...cur.history.filter((h) => h.date !== date), { date, cents }].sort((x, y) => x.date.localeCompare(y.date));
+  return date >= cur.priceDate
+    ? { history, price: cents, priceDate: date, current: true }
+    : { history, price: cur.price, priceDate: cur.priceDate, current: false };
+}
+
+/** O ativo com um preço novo (ver `priceUpdate`). */
 export function withPrice(a: Ativo, cents: number, date: ISODate, source: PriceSource = "manual"): Ativo {
-  const history = [...a.history.filter((h) => h.date !== date), { date, cents }].sort((x, y) => x.date.localeCompare(y.date));
-  return date >= a.priceDate ? { ...a, history, price: cents, priceDate: date, priceSource: source } : { ...a, history };
+  const u = priceUpdate(a, cents, date);
+  return u.current
+    ? { ...a, history: u.history, price: u.price, priceDate: u.priceDate, priceSource: source }
+    : { ...a, history: u.history };
 }
 
 /** "0,25", "100" ou "1.200,5" para número. Vazio ou inválido vira null. */

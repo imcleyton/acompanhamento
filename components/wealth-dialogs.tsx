@@ -6,10 +6,11 @@ import { Dialog, Field, FormFrame, Group } from "./dialog";
 import { owners, parseMoney, type Owner } from "@/lib/finance";
 import { bemTypes, defaultRate, type Bem, type BemType } from "@/lib/wealth";
 import type { ISODate } from "@/lib/dates";
+import { newId } from "@/lib/ids";
 import { brlc } from "@/lib/format";
 import { DateField } from "./date-field";
 
-const uid = () => `b-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const uid = () => newId("b");
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 type Props = {

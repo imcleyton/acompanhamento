@@ -104,8 +104,15 @@ export async function getReserve() {
 /** Ativos, movimentos lançados (sem os que vêm de Finanças), meta de aporte e consulta de ativos. */
 export async function getInvestimentos() {
   if (live()) {
-    const settings = await getSettings();
-    return { ativos: [], movimentos: [], goal: Math.round(settings.aporteGoal * 100), catalog: [], watchlist: [] };
+    const [settings, invest] = await Promise.all([getSettings(), import("./supabase/invest").then((m) => m.readInvest())]);
+    // A consulta de ativos fora da carteira entra com a cotação automática; até lá o Radar mostra só o que a pessoa acompanha.
+    return {
+      ativos: invest.ativos,
+      movimentos: invest.movimentos,
+      goal: Math.round(settings.aporteGoal * 100),
+      catalog: [],
+      watchlist: invest.watchlist,
+    };
   }
   return {
     ativos: investMock.ativos,
@@ -147,7 +154,7 @@ export async function getTrading() {
 }
 /** Bens da casa, com valor de compra e a taxa fixa de depreciação ou valorização. */
 export async function getBens() {
-  if (live()) return [];
+  if (live()) return (await import("./supabase/invest")).readBens();
   return mock.bens;
 }
 /**

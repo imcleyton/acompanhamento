@@ -1,4 +1,5 @@
 import { InvestView } from "@/components/invest-view";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getFinance, getInvestimentos, getReserve, getToday } from "@/lib/data";
 
 export default async function Investimentos() {
@@ -13,6 +14,7 @@ export default async function Investimentos() {
       watchlist={invest.watchlist}
       reserveTarget={reserve.target}
       today={today}
+      remote={isSupabaseConfigured()}
     />
   );
 }

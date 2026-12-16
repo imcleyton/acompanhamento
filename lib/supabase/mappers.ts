@@ -8,6 +8,17 @@ import { parseAccent, parseStoredProfile, sameProfile, type AccentId, type Profi
 import { defaultSettings, type Settings } from "../settings";
 import type { Custo, DayNote, Direction, Lanc, Mercado, MesaSettings, Saque } from "../trading";
 import type { Card, Exception, Financiamento, Mode, Owner, Step, Titulo } from "../finance";
+import {
+  assetClasses,
+  proventoKinds,
+  purposes,
+  type AssetClass,
+  type Ativo,
+  type Movimento,
+  type PricePoint,
+  type Purpose,
+} from "../invest";
+import { bemTypes, type Bem, type BemType } from "../wealth";
 
 export type ProfileRow = {
   id: string;
@@ -646,3 +657,147 @@ export function faturasPagasFromRows(rows: FaturaPagaRow[]): Record<string, stri
   for (const r of rows) out[`${r.card_id}:${r.month}`] = r.paid_on;
   return out;
 }
+
+// ---------- Investimentos e Patrimônio ----------
+
+export type AtivoRow = {
+  id: string;
+  owner_id: string | null;
+  ticker: string;
+  name: string;
+  cls: string;
+  price: number | string;
+  price_date: string;
+  history: unknown;
+  purpose: string;
+  sell_by: string | null;
+  price_source: string;
+};
+export type MovimentoRow = {
+  id: string;
+  ativo_id: string;
+  date: string;
+  type: string;
+  qty: number | string;
+  unit: number | string;
+  fees: number | string;
+  amount: number | string | null;
+  kind: string | null;
+  origin: string;
+};
+export type BemRow = {
+  id: string;
+  owner_id: string | null;
+  name: string;
+  type: string;
+  acquired: string;
+  cost: number | string;
+  rate: number | string;
+};
+
+const isoDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/** O histórico guardado `[{ "date": "2027-03-10", "cents": 3880 }]`; o que não for um ponto de verdade some. */
+function historyFromJson(v: unknown): PricePoint[] {
+  if (!Array.isArray(v)) return [];
+  const out: PricePoint[] = [];
+  for (const p of v) {
+    if (isRec(p) && isoDay(p.date) && typeof p.cents === "number" && Number.isFinite(p.cents))
+      out.push({ date: p.date, cents: Math.round(p.cents) });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const classIds = assetClasses.map((c) => c.value) as string[];
+const purposeIds = purposes.map((p) => p.value) as string[];
+const kindIds = proventoKinds.map((k) => k.value) as string[];
+const bemTypeIds = bemTypes.map((b) => b.value) as string[];
+
+export function ativoFromRow(r: AtivoRow, byId: Record<string, Person>): Ativo {
+  const out: Ativo = {
+    id: r.id,
+    ticker: r.ticker,
+    name: r.name || r.ticker,
+    cls: (classIds.includes(r.cls) ? r.cls : "outro") as AssetClass,
+    price: num(r.price, 0),
+    priceDate: r.price_date,
+    history: historyFromJson(r.history),
+    purpose: (purposeIds.includes(r.purpose) ? r.purpose : "longo") as Purpose,
+    owner: ownerFromId(r.owner_id, byId),
+    priceSource: r.price_source === "importado" || r.price_source === "cotacao" ? r.price_source : "manual",
+  };
+  if (isoDay(r.sell_by)) out.sellBy = r.sell_by;
+  return out;
+}
+/** A linha inteira de um ativo novo. O que muda depois (preço, histórico, edição) é gravado por partes, nas ações. */
+export const ativoToRow = (a: Ativo, ids: Record<Person, string | null>) => ({
+  id: a.id,
+  owner_id: ownerToId(a.owner, ids),
+  ticker: a.ticker,
+  name: a.name,
+  cls: a.cls,
+  price: a.price,
+  price_date: a.priceDate,
+  history: a.history,
+  purpose: a.purpose,
+  sell_by: a.sellBy ?? null,
+  price_source: a.priceSource,
+});
+/** O que a janela Editar ativo muda, e só isso: preço e histórico não são tocados, para não apagar o que outro aparelho gravou. */
+export const ativoEditToRow = (
+  e: { name: string; cls: AssetClass; purpose: Purpose; owner: Owner; sellBy?: string },
+  ids: Record<Person, string | null>,
+) => ({
+  name: e.name,
+  cls: e.cls,
+  purpose: e.purpose,
+  owner_id: ownerToId(e.owner, ids),
+  sell_by: e.purpose === "curto" ? (e.sellBy ?? null) : null,
+});
+
+export function movimentoFromRow(r: MovimentoRow): Movimento {
+  const out: Movimento = {
+    id: r.id,
+    ativoId: r.ativo_id,
+    date: r.date,
+    type: r.type === "venda" ? "venda" : r.type === "provento" ? "provento" : "compra",
+    qty: num(r.qty, 0),
+    unit: num(r.unit, 0),
+    fees: num(r.fees, 0),
+    origin: r.origin === "importado" ? "importado" : "manual",
+  };
+  if (r.amount !== null && r.amount !== undefined) out.amount = num(r.amount, 0);
+  if (r.kind && kindIds.includes(r.kind)) out.kind = r.kind as Movimento["kind"];
+  return out;
+}
+export const movimentoToRow = (m: Movimento) => ({
+  id: m.id,
+  ativo_id: m.ativoId,
+  date: m.date,
+  type: m.type,
+  qty: m.qty,
+  unit: m.unit,
+  fees: m.fees,
+  amount: m.amount ?? null,
+  kind: m.type === "provento" ? (m.kind ?? null) : null,
+  origin: m.origin === "importado" ? "importado" : "manual",
+});
+
+export const bemFromRow = (r: BemRow, byId: Record<string, Person>): Bem => ({
+  id: r.id,
+  name: r.name,
+  type: (bemTypeIds.includes(r.type) ? r.type : "outro") as BemType,
+  owner: ownerFromId(r.owner_id, byId),
+  acquired: r.acquired,
+  cost: num(r.cost, 0),
+  rate: num(r.rate, 0),
+});
+export const bemToRow = (b: Bem, ids: Record<Person, string | null>) => ({
+  id: b.id,
+  owner_id: ownerToId(b.owner, ids),
+  name: b.name,
+  type: b.type,
+  acquired: b.acquired,
+  cost: b.cost,
+  rate: b.rate,
+});

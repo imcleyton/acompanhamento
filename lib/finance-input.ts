@@ -33,7 +33,7 @@ export const FIN_LIMITS = {
 } as const;
 
 /** Uma data de calendário de verdade entre 2000 e 2100 (um financiamento antigo pode ter começado antes do roadmap). */
-const isDate = (v: unknown): v is string => {
+export const isDate = (v: unknown): v is string => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const [y, m, d] = v.split("-").map(Number);
   if (y < 2000 || y > 2100) return false;

@@ -7,11 +7,12 @@ import { planImport, parseBroker, reviewBroker, type ImportPlan, type Reviewed, 
 import { owners, type Owner } from "@/lib/finance";
 import { proventoLabel, purposes, type Ativo, type Movimento, type Purpose } from "@/lib/invest";
 import { formatShort, type ISODate } from "@/lib/dates";
+import { newId } from "@/lib/ids";
 import { brlc, qtyFmt } from "@/lib/format";
 import { Select } from "./select";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const uid = () => `i-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const uid = () => newId("i");
 
 type Props = {
   open: boolean;

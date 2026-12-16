@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Car, House, Package, Pencil, Plus } from "lucide-react";
+import { useScreenAccess } from "./access-provider";
 import { PageHeader } from "./page-header";
+import { useRefreshOnReturn, useSaveQueue } from "./use-save-queue";
 import { Card, CardTitle, Kpi, Progress } from "./ui";
 import { WealthChart } from "./wealth-chart";
 import { BemDialog } from "./wealth-dialogs";
 import { buildParcelas, financingState, monthOf, shiftMonth, type FinanceData } from "@/lib/finance";
 import { buildMovimentos, type Ativo, type Movimento } from "@/lib/invest";
+import { saveBem as saveBemAction } from "@/app/actions/wealth";
 import { formatMonthYear, monthName, type ISODate } from "@/lib/dates";
 import { brl, brlc, pct } from "@/lib/format";
 import {
@@ -39,6 +42,7 @@ export function WealthView({
   movimentos,
   reserveTarget,
   today,
+  remote = false,
 }: {
   finance: FinanceData;
   bens: Bem[];
@@ -48,10 +52,25 @@ export function WealthView({
   /** Meta da reserva, em reais. */
   reserveTarget: number;
   today: ISODate;
+  /** Com o banco ligado, o que se muda aqui é gravado no servidor (a mudança aparece na hora e é desfeita se não gravar). */
+  remote?: boolean;
 }) {
+  const { guard } = useScreenAccess();
   const [bens, setBens] = useState(initialBens);
   const [dlg, setDlg] = useState<Dlg>(null);
   const [notice, setNotice] = useState("");
+
+  // Com banco, cada mudança aparece na hora e é gravada em seguida, na ordem; se falhar, é desfeita e a tela avisa.
+  const { persist, idle, busy, previewBlocks } = useSaveQueue();
+  // A página que o servidor manda de novo (ao voltar ao app depois de um tempo) vale mais que o estado daqui, se nada estiver sendo gravado.
+  const seen = useRef(initialBens);
+  useEffect(() => {
+    if (!remote || seen.current === initialBens) return;
+    if (!idle()) return;
+    seen.current = initialBens;
+    setBens(initialBens);
+  }, [remote, initialBens, idle]);
+  useRefreshOnReturn(remote, busy);
 
   useEffect(() => {
     if (!notice) return;
@@ -78,9 +97,21 @@ export function WealthView({
   const states = fin.map((f) => ({ f, s: financingState(f) }));
 
   function save(b: Bem) {
-    const exists = bens.some((x) => x.id === b.id);
-    setBens((list) => (exists ? list.map((x) => (x.id === b.id ? b : x)) : [...list, b]));
-    setNotice(exists ? `${b.name} atualizado.` : `${b.name} adicionado.`);
+    // Na prévia "Ver como" nada é gravado (sem banco, a prévia segue podendo experimentar, como antes).
+    if (remote && previewBlocks()) return;
+    const before = bens.find((x) => x.id === b.id);
+    setBens((list) => (before ? list.map((x) => (x.id === b.id ? b : x)) : [...list, b]));
+    const text = before ? `${b.name} atualizado.` : `${b.name} adicionado.`;
+    setNotice(text);
+    if (remote)
+      persist(
+        () => saveBemAction(b),
+        () => {
+          setBens((list) => (before ? list.map((x) => (x.id === b.id ? before : x)) : list.filter((x) => x.id !== b.id)));
+          // O aviso de "adicionado" deixa de valer; o motivo aparece no aviso de erro.
+          setNotice((n) => (n === text ? "" : n));
+        },
+      );
   }
 
   const assetRows = [
@@ -98,7 +129,7 @@ export function WealthView({
   return (
     <>
       <PageHeader screen="patrimonio" title="Patrimônio" subtitle="O que a casa tem, o que deve e como isso evolui">
-        <button type="button" className="capsule capsule-action" onClick={() => setDlg("new")}>
+        <button type="button" className="capsule capsule-action" onClick={guard(() => setDlg("new"))}>
           <Plus size={16} aria-hidden />
           Novo bem
         </button>
@@ -221,7 +252,12 @@ export function WealthView({
                 <span className="chip">{bemTypeLabel(b.type)}</span>
                 {b.owner !== "Casa" && <span className="chip">{b.owner}</span>}
                 <span className={`chip ${b.rate > 0 ? "chip-success" : ""}`}>{rateLabel(b.rate)}</span>
-                <button type="button" className="capsule ml-auto" aria-label={`Editar ${b.name}`} onClick={() => setDlg({ edit: b.id })}>
+                <button
+                  type="button"
+                  className="capsule ml-auto"
+                  aria-label={`Editar ${b.name}`}
+                  onClick={guard(() => setDlg({ edit: b.id }))}
+                >
                   <Pencil size={16} aria-hidden />
                   Editar
                 </button>

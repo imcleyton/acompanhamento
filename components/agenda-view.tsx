@@ -35,6 +35,7 @@ import {
 import { OwnerChip } from "./avatar";
 import { useNameOf } from "./profile-provider";
 import { DateField } from "./date-field";
+import { newId } from "@/lib/ids";
 
 type Mode = "dia" | "semana" | "mes" | "periodo";
 type OwnerFilter = Person | "Todos";
@@ -146,10 +147,9 @@ export function AgendaView() {
   }
 
   function createTask(v: TaskValues, dates: ISODate[]) {
-    const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const series = dates.length > 1 ? `s-${stamp}` : undefined;
-    const list: Task[] = dates.map((date, i) => ({
-      id: `n-${stamp}-${i}`,
+    const series = dates.length > 1 ? newId("s") : undefined;
+    const list: Task[] = dates.map((date) => ({
+      id: newId("n"),
       title: v.title,
       pillar: v.pillar,
       date,
@@ -208,7 +208,7 @@ export function AgendaView() {
 
   return (
     <>
-      <PageHeader title="Agenda" subtitle={subtitle}>
+      <PageHeader screen="agenda" title="Agenda" subtitle={subtitle}>
         <button type="button" className="capsule capsule-action" onClick={() => setDialog("nova")}>
           <Plus size={16} aria-hidden />
           Nova tarefa

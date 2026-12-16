@@ -1,24 +1,28 @@
 import type { ReactNode } from "react";
+import { joinList, screenNames, unwiredSources, wired, type ScreenId } from "@/lib/live";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { ProfileLink } from "./profile-link";
 
 /**
  * Cabeçalho das telas. Sem o banco ligado, todas mostram o selo "Dados de exemplo". Com o banco ligado, o selo some nas telas que
- * já gravam (`saves`) e, nas que ainda não, avisa que o que se lança some ao recarregar: assim ninguém perde trabalho sem saber.
+ * já gravam (`wired` em lib/live.ts) e, nas que ainda não, avisa que o que se lança some ao recarregar: assim ninguém perde
+ * trabalho sem saber. O Painel só lê: não tem selo, mas diz de quais telas ainda sem gravação vêm alguns dos números.
  */
 export function PageHeader({
   title,
   subtitle,
-  saves = false,
+  screen,
   children,
 }: {
   title: ReactNode;
   subtitle?: string;
-  /** A tela já grava no banco. */
-  saves?: boolean;
+  /** Qual tela é; é daí que vem se ela já grava no banco. */
+  screen: ScreenId;
   children?: ReactNode;
 }) {
   const live = isSupabaseConfigured();
+  const saves = wired[screen];
+  const partial = live && screen === "painel" ? unwiredSources() : [];
   return (
     <header className="mb-8 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
@@ -33,7 +37,7 @@ export function PageHeader({
             <span className="hidden sm:inline">Dados de exemplo</span>
           </span>
         )}
-        {live && !saves && (
+        {live && !saves && screen !== "painel" && (
           <span className="chip chip-warning" title="Esta tela ainda não grava no banco">
             <span className="sm:hidden">Não grava</span>
             <span className="hidden sm:inline">Ainda não grava</span>
@@ -41,6 +45,17 @@ export function PageHeader({
         )}
         <ProfileLink />
       </div>
+      {partial.length > 0 && (
+        <p
+          role="note"
+          data-partial-notice
+          className="basis-full rounded-xl border border-edge bg-surface px-4 py-3 text-[14px] leading-5 text-body"
+        >
+          <strong className="font-medium text-ink">Alguns números ainda não vêm do banco.</strong>{" "}
+          {joinList(partial.map((s) => screenNames[s]))} {partial.length === 1 ? "ainda não grava" : "ainda não gravam"}, então o que
+          depende {partial.length === 1 ? "dela" : "delas"} aparece zerado aqui.
+        </p>
+      )}
       {live && !saves && (
         <p
           role="note"

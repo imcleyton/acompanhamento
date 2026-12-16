@@ -84,3 +84,46 @@ export function systemToday(now: Date = new Date(), override?: string): ISODate 
   const day = todayInBrazil(now, override);
   return day < ROADMAP_START ? ROADMAP_START : day;
 }
+
+// ---------- Quais telas já gravam no banco ----------
+
+export const screenNames = {
+  painel: "Painel",
+  iniciativas: "Iniciativas",
+  agenda: "Agenda",
+  revisoes: "Revisões",
+  trading: "Trading",
+  financas: "Finanças",
+  investimentos: "Investimentos",
+  patrimonio: "Patrimônio",
+  configuracoes: "Configurações",
+  perfil: "Perfil",
+} as const;
+export type ScreenId = keyof typeof screenNames;
+
+/**
+ * Telas que leem e gravam no banco. As outras, com o banco ligado, avisam que o que se lança nelas some ao recarregar.
+ * O Painel só lê; conta como ligado quando as telas de onde vêm os números estiverem ligadas (ver `unwiredSources`).
+ * Ao ligar uma tela nova, vira `true` aqui e o aviso some dela e da nota do Painel.
+ */
+export const wired: Record<ScreenId, boolean> = {
+  painel: true,
+  iniciativas: true,
+  agenda: true,
+  revisoes: false,
+  trading: false,
+  financas: false,
+  investimentos: false,
+  patrimonio: false,
+  configuracoes: true,
+  perfil: true,
+};
+
+/** Telas que alimentam o Painel e ainda não gravam, na ordem do menu. */
+export const unwiredSources = (): ScreenId[] => (Object.keys(wired) as ScreenId[]).filter((s) => s !== "painel" && !wired[s]);
+
+/** "A, B e C". */
+export function joinList(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} e ${items[items.length - 1]}`;
+}

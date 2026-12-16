@@ -260,7 +260,7 @@ export function FinanceView({
 
   return (
     <BensContext.Provider value={bens}>
-      <PageHeader title="Finanças" subtitle="Contas, cartões e resultado da casa">
+      <PageHeader screen="financas" title="Finanças" subtitle="Contas, cartões e resultado da casa">
         <button type="button" className="capsule" onClick={() => openImport()}>
           <Upload size={16} aria-hidden />
           Importar extrato

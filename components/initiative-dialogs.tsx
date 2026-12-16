@@ -10,10 +10,9 @@ import { addMonths, formatRange, type ISODate } from "@/lib/dates";
 import { useNameOf } from "./profile-provider";
 import { DateField, MonthField } from "./date-field";
 import { ComboField } from "./combo-field";
+import { newId } from "@/lib/ids";
 
 const UNIT_SUGGESTIONS = ["horas", "podcasts", "filmes", "sessões", "operações", "módulos", "páginas", "reuniões"];
-
-const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 // ---------- Nova iniciativa ----------
 

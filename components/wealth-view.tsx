@@ -97,7 +97,7 @@ export function WealthView({
 
   return (
     <>
-      <PageHeader title="Patrimônio" subtitle="O que a casa tem, o que deve e como isso evolui">
+      <PageHeader screen="patrimonio" title="Patrimônio" subtitle="O que a casa tem, o que deve e como isso evolui">
         <button type="button" className="capsule capsule-action" onClick={() => setDlg("new")}>
           <Plus size={16} aria-hidden />
           Novo bem

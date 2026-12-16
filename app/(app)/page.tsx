@@ -114,6 +114,7 @@ export default async function Painel() {
   return (
     <>
       <PageHeader
+        screen="painel"
         title={
           <>
             Olá, <NameOf person={profile.name} />

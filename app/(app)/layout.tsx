@@ -39,7 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <script dangerouslySetInnerHTML={{ __html: paint }} />
       <ProfileProvider current={viewer} remote={remoteProfiles}>
         <AccessProvider viewer={real} preview={preview} remote={remoteAccess}>
-          <AgendaStoreProvider tasks={tasks} initiatives={initiatives} viewer={viewer} today={today}>
+          <AgendaStoreProvider tasks={tasks} initiatives={initiatives} viewer={viewer} today={today} remote={supabase}>
             <div className="min-h-screen">
               <Menu />
               <main className="mx-auto w-full max-w-[1240px] px-4 pb-28 pt-6 md:pb-12 md:pl-28 md:pr-8 md:pt-8">

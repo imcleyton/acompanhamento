@@ -45,6 +45,7 @@ import { formatMonthYear, formatRange, formatShort, quarterLabel, quarterOf, qua
 import { pct } from "@/lib/format";
 import { OwnerChip } from "./avatar";
 import { useNameOf } from "./profile-provider";
+import { newId } from "@/lib/ids";
 
 type View = "iniciativas" | "prazo";
 type QuarterFilter = "1" | "2" | "3" | "4" | "ano";
@@ -241,11 +242,10 @@ export function InitiativesView() {
   /** Cria na Agenda as sessões planejadas a partir de uma meta: do dono da iniciativa, no pilar dela. */
   function plan(input: PlanInput) {
     if (!dialogInitiative || !dialogEpic || !dialogGoal) return;
-    const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const series = input.dates.length > 1 ? `s-${stamp}` : undefined;
+    const series = input.dates.length > 1 ? newId("s") : undefined;
     addTasks(
-      input.dates.map((date, i) => ({
-        id: `p-${stamp}-${i}`,
+      input.dates.map((date) => ({
+        id: newId("p"),
         title: input.title,
         pillar: dialogInitiative.pillar,
         date,
@@ -281,7 +281,7 @@ export function InitiativesView() {
 
   return (
     <>
-      <PageHeader title="Iniciativas" subtitle={subtitle}>
+      <PageHeader screen="iniciativas" title="Iniciativas" subtitle={subtitle}>
         <button type="button" className="capsule capsule-action" onClick={() => setDlg({ kind: "initiative" })}>
           <Plus size={16} aria-hidden />
           Nova iniciativa

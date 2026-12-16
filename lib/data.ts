@@ -42,9 +42,10 @@ export async function getClosings() {
  * Iniciativas que a pessoa logada pode ver, como foram guardadas: em cada meta, `current` é só o que foi feito fora da Agenda.
  * É o que o estado compartilhado da Agenda e das Iniciativas recebe. A regra de quem vê é a mesma das tarefas da agenda:
  * o dono sempre vê, e a outra pessoa só quando é compartilhada. No Supabase vira política de acesso (RLS).
+ * No Supabase o banco (RLS) já entrega só o que quem logou pode ver; aqui só se aplica a prévia "Ver como".
  */
 export async function getInitiativesBase(viewer: Person = mock.profile.name) {
-  if (live()) return [];
+  if (live()) return (await (await import("./supabase/agenda")).readAgenda()).initiatives.filter((i) => isVisibleTo(i, viewer));
   return mock.initiatives.filter((i) => seenBy(i, viewer));
 }
 /**
@@ -79,7 +80,7 @@ export async function getToday() {
  * vira política de acesso (RLS) no banco.
  */
 export async function getTasks(viewer: Person = mock.profile.name) {
-  if (live()) return [];
+  if (live()) return (await (await import("./supabase/agenda")).readAgenda()).tasks.filter((t) => isVisibleTo(t, viewer));
   return mock.tasks.filter((t) => seenBy(t, viewer));
 }
 /** As revisões são só de quem as escreveu. */

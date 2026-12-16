@@ -31,6 +31,7 @@ export const getHouse = cache(async (): Promise<House> => {
   const profiles: Record<Person, ProfileData> = { ...defaultProfiles };
   const accents = Object.fromEntries(people.map((p) => [p, "padrao"])) as Record<Person, AccentId>;
   const has: Record<string, boolean> = {};
+  const ids = Object.fromEntries(people.map((p) => [p, null])) as Record<Person, string | null>;
   let memberId: string | null = null;
   for (const row of (profs.data ?? []) as ProfileRow[]) {
     const person = personOfRole(row.role, houseKeeper, guestPerson);
@@ -38,6 +39,7 @@ export const getHouse = cache(async (): Promise<House> => {
     profiles[person] = profileFromRow(row, defaultProfiles[person]);
     accents[person] = accentFromRow(row);
     has[person] = true;
+    ids[person] = row.id;
     if (row.role === "member") memberId = row.id;
   }
 
@@ -50,7 +52,7 @@ export const getHouse = cache(async (): Promise<House> => {
     hasAccount: !!has[person],
     waitingEmail: !has[person] && person === guestPerson ? (waiting?.email ?? undefined) : undefined,
   }));
-  return { profiles, accents, matrix, people: list };
+  return { ids, profiles, accents, matrix, people: list };
 });
 
 export const readSettings = cache(async (): Promise<Settings> => {

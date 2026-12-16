@@ -161,7 +161,7 @@ export function ReviewsView({
 
   return (
     <>
-      <PageHeader title="Revisões" subtitle="Semanal e mensal, com o fechamento do mês" />
+      <PageHeader screen="revisoes" title="Revisões" subtitle="Semanal e mensal, com o fechamento do mês" />
 
       <Choice label="Tipo de revisão" options={tabs} value={tab} onChange={setTab} className="mb-6" />
 

@@ -162,7 +162,7 @@ export function InvestView({
 
   return (
     <>
-      <PageHeader title="Investimentos" subtitle="A carteira de longo prazo, a reserva e o que ela rende">
+      <PageHeader screen="investimentos" title="Investimentos" subtitle="A carteira de longo prazo, a reserva e o que ela rende">
         <button type="button" className="capsule" onClick={() => setDlg({ kind: "import" })}>
           <Upload size={16} aria-hidden />
           Importar arquivo

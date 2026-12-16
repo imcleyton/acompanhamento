@@ -120,7 +120,7 @@ export function ProfileView() {
 
   return (
     <>
-      <PageHeader title="Perfil" subtitle="Como você aparece nas telas" saves />
+      <PageHeader title="Perfil" subtitle="Como você aparece nas telas" screen="perfil" />
 
       <p role="status" className={notice ? "label mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-body" : "sr-only"}>
         {notice?.text}

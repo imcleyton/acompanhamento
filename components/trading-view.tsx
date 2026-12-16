@@ -172,7 +172,7 @@ export function TradingView({
 
   return (
     <>
-      <PageHeader title="Trading" subtitle="O seu diário de operações: resultado, mesa e análises">
+      <PageHeader screen="trading" title="Trading" subtitle="O seu diário de operações: resultado, mesa e análises">
         <button
           type="button"
           className="capsule capsule-action"

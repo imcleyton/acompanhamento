@@ -2,7 +2,7 @@
 // Qualquer valor fora do formato volta ao padrão, tela por tela: um dado estragado nunca quebra a página.
 
 import { defaultMatrix, parseMatrix, type Matrix } from "../access";
-import type { Person } from "../mock";
+import type { Epic, EpicTask, Initiative, Person, Pillar, Priority, Task, TaskLink } from "../mock";
 import { parseAccent, parseStoredProfile, sameProfile, type AccentId, type ProfileData } from "../profile";
 import { defaultSettings, type Settings } from "../settings";
 
@@ -84,6 +84,8 @@ export type HousePerson = {
 };
 
 export type House = {
+  /** O id do perfil de cada pessoa que já tem conta; nulo enquanto a conta não existe. */
+  ids: Record<Person, string | null>;
   profiles: Record<Person, ProfileData>;
   accents: Record<Person, AccentId>;
   /** O acesso da outra pessoa, tela por tela. */
@@ -107,3 +109,180 @@ export function planMigration(input: {
   if (input.dbAccent === "padrao" && input.storedAccent !== "padrao") plan.accent = input.storedAccent;
   return plan;
 }
+
+// ---------- Iniciativas e Agenda ----------
+
+export type InitiativeRow = {
+  id: string;
+  owner_id: string;
+  title: string;
+  pillar: string;
+  priority: string;
+  start_date: string;
+  reward: string | null;
+  shared: boolean;
+  created_at?: string | null;
+};
+export type EpicRow = {
+  id: string;
+  initiative_id: string;
+  title: string;
+  deadline: string;
+  effort: number | string | null;
+  reward: string | null;
+  position: number | null;
+};
+export type GoalRow = {
+  id: string;
+  epic_id: string;
+  title: string;
+  unit: string;
+  target: number | string;
+  current: number | string | null;
+  month: string | null;
+  position: number | null;
+};
+export type TaskRow = {
+  id: string;
+  owner_id: string;
+  title: string;
+  pillar: string;
+  date: string;
+  hours: number | string | null;
+  shared: boolean;
+  done: boolean;
+  link_epic_task_id: string | null;
+  amount: number | string | null;
+  series: string | null;
+  created_at?: string | null;
+};
+
+const pillars: Pillar[] = ["Estudo", "Trabalho", "Gestão"];
+const priorities: Priority[] = ["alta", "media", "baixa"];
+const asPillar = (v: unknown): Pillar => ((pillars as unknown[]).includes(v) ? (v as Pillar) : "Gestão");
+const asPriority = (v: unknown): Priority => ((priorities as unknown[]).includes(v) ? (v as Priority) : "media");
+const byPosition = <T extends { position: number | null }>(a: T, b: T) => (a.position ?? 0) - (b.position ?? 0);
+const byCreated = (a: { created_at?: string | null; id: string }, b: { created_at?: string | null; id: string }) =>
+  (a.created_at ?? "").localeCompare(b.created_at ?? "") || a.id.localeCompare(b.id);
+
+/** Quem é o dono de uma linha: o id do perfil vira o nome da pessoa. Linha de quem não é da casa fica de fora. */
+export type PersonOfId = (id: string) => Person | null;
+
+/** As iniciativas com os épicos e as metas dentro, na ordem em que foram criadas. */
+export function initiativesFromRows(inits: InitiativeRow[], epics: EpicRow[], goals: GoalRow[], personOf: PersonOfId): Initiative[] {
+  const goalsOf = new Map<string, GoalRow[]>();
+  for (const g of goals) goalsOf.set(g.epic_id, [...(goalsOf.get(g.epic_id) ?? []), g]);
+  const epicsOf = new Map<string, EpicRow[]>();
+  for (const e of epics) epicsOf.set(e.initiative_id, [...(epicsOf.get(e.initiative_id) ?? []), e]);
+  const out: Initiative[] = [];
+  for (const r of [...inits].sort(byCreated)) {
+    const owner = personOf(r.owner_id);
+    if (!owner) continue;
+    out.push({
+      id: r.id,
+      title: r.title,
+      pillar: asPillar(r.pillar),
+      owner,
+      shared: !!r.shared,
+      priority: asPriority(r.priority),
+      start: r.start_date,
+      reward: r.reward ?? "",
+      epics: [...(epicsOf.get(r.id) ?? [])].sort(byPosition).map((e) => ({
+        id: e.id,
+        title: e.title,
+        deadline: e.deadline,
+        effort: num(e.effort, 0),
+        reward: e.reward ?? "",
+        tasks: [...(goalsOf.get(e.id) ?? [])].sort(byPosition).map((g) => ({
+          id: g.id,
+          title: g.title,
+          unit: g.unit,
+          target: num(g.target, 0),
+          current: num(g.current, 0),
+          ...(g.month ? { month: g.month } : {}),
+        })),
+      })),
+    });
+  }
+  return out;
+}
+
+/** Onde cada meta mora, para uma tarefa ligada a uma meta achar a iniciativa e o épico dela. */
+export function goalIndex(list: Initiative[]): Map<string, TaskLink> {
+  const index = new Map<string, TaskLink>();
+  for (const i of list)
+    for (const e of i.epics) for (const g of e.tasks) index.set(g.id, { initiativeId: i.id, epicId: e.id, taskId: g.id });
+  return index;
+}
+
+/** As tarefas da agenda, por data. A ligação com uma meta que a pessoa não vê (ou que não existe mais) é descartada. */
+export function tasksFromRows(rows: TaskRow[], index: Map<string, TaskLink>, personOf: PersonOfId): Task[] {
+  const out: Task[] = [];
+  for (const r of [...rows].sort((a, b) => a.date.localeCompare(b.date) || byCreated(a, b))) {
+    const owner = personOf(r.owner_id);
+    if (!owner) continue;
+    const link = r.link_epic_task_id ? index.get(r.link_epic_task_id) : undefined;
+    const amount = r.amount === null || r.amount === undefined ? undefined : num(r.amount, 0);
+    out.push({
+      id: r.id,
+      title: r.title,
+      pillar: asPillar(r.pillar),
+      date: r.date,
+      hours: num(r.hours, 0),
+      owner,
+      shared: !!r.shared,
+      done: !!r.done,
+      ...(link ? { link } : {}),
+      ...(amount ? { amount } : {}),
+      ...(r.series ? { series: r.series } : {}),
+    });
+  }
+  return out;
+}
+
+/** A tarefa como se grava em tasks. `house_id` o banco põe sozinho. */
+export const taskToRow = (t: Task, ownerId: string) => ({
+  id: t.id,
+  owner_id: ownerId,
+  title: t.title,
+  pillar: t.pillar,
+  date: t.date,
+  hours: t.hours,
+  shared: t.shared,
+  done: t.done,
+  link_epic_task_id: t.link?.taskId ?? null,
+  amount: t.amount ?? null,
+  series: t.series ?? null,
+});
+
+export const initiativeToRow = (i: Initiative, ownerId: string) => ({
+  id: i.id,
+  owner_id: ownerId,
+  title: i.title,
+  pillar: i.pillar,
+  priority: i.priority,
+  start_date: i.start,
+  reward: i.reward,
+  shared: i.shared,
+});
+
+export const epicToRow = (e: Epic, initiativeId: string, position: number) => ({
+  id: e.id,
+  initiative_id: initiativeId,
+  title: e.title,
+  deadline: e.deadline,
+  effort: e.effort,
+  reward: e.reward,
+  position,
+});
+
+export const goalToRow = (g: EpicTask, epicId: string, position: number) => ({
+  id: g.id,
+  epic_id: epicId,
+  title: g.title,
+  unit: g.unit,
+  target: g.target,
+  current: g.current,
+  month: g.month ?? null,
+  position,
+});

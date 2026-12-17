@@ -1,0 +1,93 @@
+name: Backup diário do banco
+
+# Uma cópia criptografada do banco por dia, guardada por 90 dias no próprio GitHub (aba Actions, dentro da execução, em "Artifacts").
+# Como funciona e como restaurar: docs/backup.md
+# Segredos (Settings > Secrets and variables > Actions): BACKUP_DB_HOST, BACKUP_DB_PASSWORD e BACKUP_PASSPHRASE.
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # 06:17 UTC = 03:17 em Brasília
+  workflow_dispatch: # botão "Run workflow", para rodar na hora e testar
+
+permissions:
+  contents: read # o backup não precisa nem do código do repositório
+
+concurrency:
+  group: backup-banco
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Instalar o cliente do Postgres 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Fazer o backup e criptografar
+        id: dump
+        env:
+          PGHOST: ${{ secrets.BACKUP_DB_HOST }}
+          PGPASSWORD: ${{ secrets.BACKUP_DB_PASSWORD }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          PGPORT: "5432"
+          PGDATABASE: postgres
+          PGUSER: backup_reader.gxffefepvcewamvzcvyl
+          PGSSLMODE: require
+        run: |
+          set -euo pipefail
+          for v in PGHOST PGPASSWORD BACKUP_PASSPHRASE; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Falta um segredo no GitHub (veja os nomes no começo deste arquivo)."
+              exit 1
+            fi
+          done
+          BIN=/usr/lib/postgresql/17/bin
+          STAMP=$(date -u +%Y-%m-%d)
+
+          # Só o que é do sistema: tabelas e regras (public e private) e as contas de login (auth).
+          "$BIN/pg_dump" --format=custom --no-owner --no-privileges \
+            --schema=public --schema=private --schema=auth --file=backup.dump
+
+          # Conferir que veio tudo: uma linha de dados para cada tabela de public.
+          "$BIN/pg_restore" --list backup.dump > lista.txt
+          ESPERADO=$("$BIN/psql" -Atc "select count(*) from pg_tables where schemaname = 'public'")
+          TABELAS=$(grep -c " TABLE DATA public " lista.txt || true)
+          if [ "$TABELAS" -ne "$ESPERADO" ]; then
+            echo "::error::Backup incompleto: $TABELAS tabelas de dados em public, o banco tem $ESPERADO."
+            exit 1
+          fi
+
+          # Criptografar (AES-256). A frase-senha entra pelo ambiente, nunca pela linha de comando.
+          ARQ="acompanhamento_${STAMP}.dump.enc"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in backup.dump -out "$ARQ" -pass env:BACKUP_PASSPHRASE
+
+          # Conferir que dá para abrir de volta: a cópia decifrada tem de ser igual à original.
+          ORIG=$(sha256sum < backup.dump)
+          VOLTA=$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$ARQ" -pass env:BACKUP_PASSPHRASE | sha256sum)
+          if [ "$ORIG" != "$VOLTA" ]; then
+            echo "::error::A cópia criptografada não abre igual à original."
+            exit 1
+          fi
+
+          rm -f backup.dump lista.txt
+          echo "stamp=$STAMP" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Backup de $STAMP"
+            echo "- Arquivo: \`$ARQ\` ($(du -h "$ARQ" | cut -f1))"
+            echo "- Tabelas de public: $TABELAS de $ESPERADO"
+            echo "- Cópia criptografada conferida (abre igual à original)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar por 90 dias
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-banco-${{ steps.dump.outputs.stamp }}
+          path: acompanhamento_*.dump.enc
+          retention-days: 90
+          if-no-files-found: error

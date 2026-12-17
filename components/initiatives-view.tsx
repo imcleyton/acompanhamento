@@ -33,7 +33,6 @@ import {
 } from "@/lib/mock";
 import { fmtH, pillars } from "@/lib/tasks";
 import {
-  ACTIVE_LIMIT,
   currentEpic,
   epicDone,
   epicPct,
@@ -376,18 +375,6 @@ export function InitiativesView() {
     );
   }
 
-  // O limite de 3 vale por pessoa e por trimestre: só dá para comparar quando os dois estão fixos. Em "minhas e da casa" conta
-  // só o que é meu, porque o que é da casa de outra pessoa entra no limite dela.
-  const limitOwner = owner === "meus" ? viewer : owner === "Todos" ? null : owner;
-  const single = limitOwner !== null && quarter !== "ano";
-  const activeOfOwner = scoped.filter((i) => i.owner === limitOwner && initiativeStatus(i, today) !== "concluido").length;
-  const over = single && activeOfOwner > ACTIVE_LIMIT;
-  const limitLine = over
-    ? `Acima do limite de ${ACTIVE_LIMIT}`
-    : single
-      ? `Limite de ${ACTIVE_LIMIT} no trimestre${owner === "meus" ? ", só as suas" : ""}`
-      : `Limite de ${ACTIVE_LIMIT} por pessoa`;
-
   return (
     <>
       <PageHeader screen="iniciativas" title="Iniciativas" subtitle={subtitle}>
@@ -466,12 +453,7 @@ export function InitiativesView() {
 
       <Card className="mb-4">
         <dl className="grid grid-cols-3 gap-4">
-          <Stat
-            label="Iniciativas ativas"
-            value={single ? `${activeOfOwner} de ${ACTIVE_LIMIT}` : String(active)}
-            note={limitLine}
-            warn={over}
-          />
+          <Stat label="Iniciativas ativas" value={String(active)} note="Ainda não concluídas" />
           <Stat label="Épicos concluídos" value={`${epicWon} de ${epicTotal}`} note="Cada um é um marco" />
           <Stat label="Recompensas" value={`${rewards.won} de ${rewards.total}`} note="Conquistadas" />
         </dl>
@@ -576,12 +558,12 @@ export function InitiativesView() {
   );
 }
 
-function Stat({ label, value, note, warn }: { label: string; value: string; note: string; warn?: boolean }) {
+function Stat({ label, value, note }: { label: string; value: string; note: string }) {
   return (
     <div className="min-w-0">
       <dt className="label">{label}</dt>
       <dd className="mt-1 font-heading text-[22px] leading-7 text-ink sm:text-[28px] sm:leading-8">{value}</dd>
-      <dd className={`label mt-0.5 ${warn ? "!text-warning" : ""}`}>{note}</dd>
+      <dd className="label mt-0.5">{note}</dd>
     </div>
   );
 }

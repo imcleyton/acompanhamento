@@ -17,9 +17,6 @@ const priorityWeight: Record<Priority, number> = {
   baixa: 1,
 };
 
-/** Máximo de iniciativas ativas por pessoa em um trimestre (regra do roadmap). */
-export const ACTIVE_LIMIT = 3;
-
 const clamp = (v: number) => Math.min(100, Math.max(0, v));
 
 // ---------- Meta do épico ----------

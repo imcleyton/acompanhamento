@@ -64,7 +64,7 @@ function ChangePasswordForm({ email }: { email: string }) {
   );
 }
 
-/** O cartão "Conta" de Configurações: quem está logado, trocar a senha e sair. */
+/** O cartão "Conta" de Configurações: quem está logado, a versão aberta, trocar a senha e sair. */
 export function AccountPanel({ email, signOut }: { email: string; signOut: () => Promise<void> }): ReactNode {
   const [open, setOpen] = useState(false);
   return (
@@ -74,6 +74,9 @@ export function AccountPanel({ email, signOut }: { email: string; signOut: () =>
           <CardTitle title="Conta" />
           <p className="-mt-2 text-body [overflow-wrap:anywhere]">
             Você entrou como <strong className="text-ink">{email}</strong>.
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            Versão do sistema: <span data-app-version>{process.env.NEXT_PUBLIC_APP_VERSION}</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -86,7 +86,14 @@ export type Exception = {
   cents?: number;
   /** Vencimento próprio da parcela. Não vale no cartão, onde o vencimento é o da fatura. */
   due?: ISODate;
+  /** Desconto, juros e taxa deste pagamento, em centavos (só valores acima de zero são guardados). No à vista ficam na parcela 1. */
+  discount?: number;
+  interest?: number;
+  fee?: number;
 };
+
+/** Desconto, juros e taxa de um pagamento, em centavos. */
+export type Adjust = { discount: number; interest: number; fee: number };
 
 /** Como uma conta "todo mês" passa a ser a partir de um mês: o que mudou nela e a data desse mês. */
 export type Step = {
@@ -175,6 +182,11 @@ export type Parcela = {
   ativoId?: string;
   /** Como a parcela entra no DRE. Parcela de financiamento tem duas linhas: juros e principal. */
   lines: Line[];
+  /**
+   * Quando o pagamento teve desconto, juros ou taxa: o valor de antes dos ajustes (`base`) e os três valores.
+   * `cents` já é o que de fato sai da conta (ou entra nela).
+   */
+  adj?: Adjust & { base: number };
 };
 
 // ---------- Datas e dinheiro ----------
@@ -224,6 +236,103 @@ export function parseMoney(text: string): number | null {
   if (!Number.isFinite(v)) return null;
   const c = Math.round(v * 100);
   return neg ? -c : c;
+}
+
+// ---------- Desconto, juros e taxa ----------
+//
+// O valor do lançamento é o "cheio", de antes dos ajustes. Em um pagamento (uma conta, uma parcela ou um mês):
+//   - a pagar:   sai da conta  valor − desconto + juros + taxa;
+//   - a receber: entra na conta valor − desconto + juros − taxa.
+// No resultado (DRE) cada centavo entra em um lugar só: o desconto abate a própria categoria; os juros e a taxa de uma conta a
+// pagar vão para Despesas financeiras (Tarifas e juros); numa conta a receber, o juros soma à própria receita e a taxa é a
+// despesa financeira. Assim o total das despesas bate com o que saiu da conta.
+
+/** Id da categoria onde juros e taxas pagos entram no DRE. */
+export const TARIFAS = "tarifas";
+
+export const noAdjust: Adjust = { discount: 0, interest: 0, fee: 0 };
+export const hasAdjust = (a?: Partial<Adjust> | null) => !!a && ((a.discount ?? 0) > 0 || (a.interest ?? 0) > 0 || (a.fee ?? 0) > 0);
+
+/** Só o que é resultado do mês aceita ajuste: aporte, compra de bem e afins têm o próprio caminho e ficam de fora. */
+export const adjustable = (category: string) => categoryOf(category).group !== "fora";
+
+/** Os três valores de uma exceção, ou nada se não há ajuste. */
+export function adjustOf(ex?: Partial<Adjust> | null): Adjust | undefined {
+  if (!hasAdjust(ex)) return undefined;
+  return { discount: ex?.discount ?? 0, interest: ex?.interest ?? 0, fee: ex?.fee ?? 0 };
+}
+
+/** Só os valores acima de zero, como ficam guardados na exceção. */
+export function adjustFields(a?: Partial<Adjust> | null): Partial<Adjust> {
+  const out: Partial<Adjust> = {};
+  if ((a?.discount ?? 0) > 0) out.discount = a?.discount;
+  if ((a?.interest ?? 0) > 0) out.interest = a?.interest;
+  if ((a?.fee ?? 0) > 0) out.fee = a?.fee;
+  return out;
+}
+
+/** O que de fato sai (ou entra) da conta. */
+export function adjustedCents(kind: Kind, base: number, a: Adjust): number {
+  return Math.max(0, base - a.discount + a.interest + (kind === "pagar" ? a.fee : -a.fee));
+}
+
+/** As linhas do DRE de um pagamento com ajuste: a categoria e, se houver, as Tarifas e juros. A soma bate com `adjustedCents`. */
+export function adjustedLines(kind: Kind, category: string, base: number, a: Adjust): Line[] {
+  const main = kind === "pagar" ? base - a.discount : base - a.discount + a.interest;
+  const tarifas = kind === "pagar" ? a.interest + a.fee : a.fee;
+  const out: Line[] = [{ category, cents: Math.max(0, main) }];
+  if (tarifas > 0) out.push({ category: TARIFAS, cents: tarifas });
+  return out;
+}
+
+export type AdjustErrors = Partial<Record<keyof Adjust, string>>;
+/** O que não faz sentido: desconto maior que o valor, ou taxa maior que o que se recebe. */
+export function checkAdjust(kind: Kind, base: number, a: Adjust): AdjustErrors {
+  const out: AdjustErrors = {};
+  if (a.discount > base) out.discount = "O desconto não pode ser maior que o valor.";
+  if (kind === "receber" && a.fee > Math.max(0, base - a.discount) + a.interest)
+    out.fee = "A taxa não pode ser maior que o valor recebido.";
+  return out;
+}
+
+/** O valor de antes dos ajustes de uma parcela. */
+export const baseCents = (p: Pick<Parcela, "cents" | "adj">) => p.adj?.base ?? p.cents;
+
+/** Em uma frase: "valor R$ 100,00 − desconto R$ 44,00 + juros R$ 10,00". Vazio se a parcela não teve ajuste. */
+export function adjustNote(p: Pick<Parcela, "kind" | "adj">): string {
+  const a = p.adj;
+  if (!a) return "";
+  const parts = [`valor ${brlc(a.base)}`];
+  if (a.discount > 0) parts.push(`− desconto ${brlc(a.discount)}`);
+  if (a.interest > 0) parts.push(`+ juros ${brlc(a.interest)}`);
+  if (a.fee > 0) parts.push(`${p.kind === "pagar" ? "+" : "−"} taxa ${brlc(a.fee)}`);
+  return parts.join(" ");
+}
+
+export type AdjustSummary = {
+  /** O efeito de cada um no resultado do mês, com sinal: economia (+) ou o que se perdeu (−). */
+  discount: number;
+  interest: number;
+  fee: number;
+  /** A soma dos três. */
+  net: number;
+  /** Quantos pagamentos do mês tiveram ajuste. */
+  count: number;
+};
+
+/** Os descontos, juros e taxas do mês (por competência). É só uma leitura: o que está aqui já está dentro do resultado e do caixa. */
+export function adjustSummary(parcelas: Parcela[], month: string): AdjustSummary {
+  const out: AdjustSummary = { discount: 0, interest: 0, fee: 0, net: 0, count: 0 };
+  for (const p of parcelas) {
+    if (p.competencia !== month || !p.adj) continue;
+    const pagar = p.kind === "pagar";
+    out.discount += pagar ? p.adj.discount : -p.adj.discount;
+    out.interest += pagar ? -p.adj.interest : p.adj.interest;
+    out.fee -= p.adj.fee;
+    out.count += 1;
+  }
+  out.net = out.discount + out.interest + out.fee;
+  return out;
 }
 
 // ---------- Cartão ----------
@@ -281,6 +390,7 @@ export function titleParcelas(t: Titulo, cards: Card[], horizon: ISODate): Parce
     }
     const cents = ex?.cents ?? (step ? step.s.cents : (split[j] ?? t.cents));
     const category = ex?.category ?? step?.s.category ?? t.category;
+    const adj = adjustable(category) ? adjustOf(ex) : undefined;
     out.push({
       key: `${t.id}:${n}`,
       tituloId: t.id,
@@ -294,12 +404,13 @@ export function titleParcelas(t: Titulo, cards: Card[], horizon: ISODate): Parce
       due,
       competencia,
       purchase: card ? (t.mode === "mensal" ? date : t.start) : undefined,
-      cents,
+      cents: adj ? adjustedCents(t.kind, cents, adj) : cents,
       paidOn: t.paid[n],
       cardId: t.cardId,
       asset: step ? step.s.asset : t.asset,
       ativoId: step ? step.s.ativoId : t.ativoId,
-      lines: [{ category, cents }],
+      lines: adj ? adjustedLines(t.kind, category, cents, adj) : [{ category, cents }],
+      ...(adj ? { adj: { base: cents, ...adj } } : {}),
     });
   }
   return out;
@@ -472,9 +583,8 @@ export type CashRow = {
 };
 
 export function parcelaDetail(p: Parcela) {
-  if (p.count) return `Parcela ${p.n} de ${p.count}`;
-  if (p.mode === "mensal") return "Todo mês";
-  return "";
+  const base = p.count ? `Parcela ${p.n} de ${p.count}` : p.mode === "mensal" ? "Todo mês" : "";
+  return [base, adjustNote(p)].filter(Boolean).join(" · ");
 }
 
 export function cashRows(parcelas: Parcela[], faturas: Fatura[], cards: Card[]): CashRow[] {

@@ -139,6 +139,18 @@ function checkException(v: unknown, kind: Kind): Checked<Exception> {
     if (!isDate(v.due)) return fail("O vencimento de um ajuste não é válido.");
     out.due = v.due;
   }
+  // Desconto, juros e taxa: só valores acima de zero são guardados (zero e ausente são a mesma coisa).
+  for (const [key, label] of [
+    ["discount", "O valor do desconto"],
+    ["interest", "O valor dos juros"],
+    ["fee", "O valor da taxa"],
+  ] as const) {
+    const x = v[key];
+    if (x === undefined || x === null || x === 0) continue;
+    const c = money(x, 1, FIN_LIMITS.cents, `${label} de um ajuste`);
+    if (c.ok === false) return fail(c.message);
+    out[key] = c.value;
+  }
   return { ok: true, value: out };
 }
 

@@ -14,7 +14,7 @@ import type { Person } from "./mock";
 import { withAgenda } from "./initiatives";
 import { prioritiesFor } from "./reviews";
 import { isSupabaseConfigured } from "./supabase/config";
-import { defaultMesa, periodLabels, systemToday, weekFor } from "./live";
+import { defaultMesa, moneyToday, periodLabels, systemToday, weekFor } from "./live";
 import { mercadoOf, saqueBrl } from "./trading";
 
 /** Banco ligado: produção, sem nenhum dado de exemplo. */
@@ -77,6 +77,14 @@ export async function getToday() {
   return mock.today;
 }
 /**
+ * O "hoje" das telas de dinheiro: em produção, o dia de verdade em Brasília (sem esperar o começo do roadmap);
+ * nos dados de exemplo, o dia fixo deles.
+ */
+export async function getMoneyToday() {
+  if (live()) return moneyToday(new Date(), process.env.APP_FAKE_TODAY);
+  return mock.today;
+}
+/**
  * Tarefas que a pessoa logada pode ver. A regra de visibilidade fica aqui, no servidor:
  * a tarefa pessoal de outra pessoa nunca chega à tela. Com o Supabase, a mesma regra
  * vira política de acesso (RLS) no banco.
@@ -95,7 +103,7 @@ export async function getReviews(viewer: Person = mock.profile.name) {
  * Painel, Finanças, Patrimônio e Investimentos mostram sempre o mesmo número.
  */
 export async function getReserve() {
-  const [finance, invest, today, settings] = await Promise.all([getFinance(), getInvestimentos(), getToday(), getSettings()]);
+  const [finance, invest, today, settings] = await Promise.all([getFinance(), getInvestimentos(), getMoneyToday(), getSettings()]);
   const parcelas = buildParcelas(finance);
   const carteira = { ativos: invest.ativos, movimentos: buildMovimentos(parcelas, invest.ativos, invest.movimentos) };
   const cents = reserveAt(parcelas, carteira, today, today);

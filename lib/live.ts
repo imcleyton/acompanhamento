@@ -85,6 +85,15 @@ export function systemToday(now: Date = new Date(), override?: string): ISODate 
   return day < ROADMAP_START ? ROADMAP_START : day;
 }
 
+/**
+ * O "hoje" das telas de dinheiro (Finanças, Investimentos, Patrimônio e Trading): o dia de verdade em Brasília, sem o piso de 2027.
+ * O dinheiro não espera o roadmap: antes de 1º de janeiro de 2027 o mês aberto, o botão Hoje, a data de um lançamento novo
+ * e o que está vencido são os de agora. O Painel, a Agenda, as Iniciativas e as Revisões seguem com `systemToday`.
+ */
+export function moneyToday(now: Date = new Date(), override?: string): ISODate {
+  return todayInBrazil(now, override);
+}
+
 // ---------- Quais telas já gravam no banco ----------
 
 export const screenNames = {

@@ -4,6 +4,9 @@ import { useRef, useState, type FormEvent } from "react";
 import { Choice } from "./choice";
 import { Dialog, Field, FormFrame, Group } from "./dialog";
 import {
+  adjustFields,
+  adjustOf,
+  adjustable,
   faturaDue,
   firstFaturaMonth,
   groupLabel,
@@ -13,6 +16,7 @@ import {
   pmtCents,
   rateFromPayment,
   splitCents,
+  type AdjustErrors,
   type Card,
   type Financiamento,
   type GroupId,
@@ -36,6 +40,7 @@ import { Select } from "./select";
 import { DateField, MonthField } from "./date-field";
 import { MoneyInput } from "./money-input";
 import { moneyText } from "@/lib/money-mask";
+import { AdjustBlock, adjustToText, readAdjust, type AdjustText } from "./finance-adjust";
 
 export const uid = () => newId("n");
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -113,6 +118,11 @@ function EntryForm({ cards, bens, ativos, defaultDate, saques, taxedSaques, taxR
   const [saqueId, setSaqueId] = useState(first?.saqueId ?? "");
   const [tax, setTax] = useState(draft?.[1] ? toInput(draft[1].cents) : "");
   const [taxTouched, setTaxTouched] = useState(!!draft);
+  // Desconto, juros e taxa (só em lançamento à vista): ao reabrir depois de uma falha, voltam como estavam.
+  const draftAdj = adjustOf(first?.exceptions?.[1]);
+  const [adjOpen, setAdjOpen] = useState(!!draftAdj);
+  const [adjText, setAdjText] = useState<AdjustText>(() => adjustToText(draftAdj));
+  const [adjErrors, setAdjErrors] = useState<AdjustErrors>({});
   const [errors, setErrors] = useState<EntryErrors & { tax?: string }>({});
   const descRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -135,6 +145,8 @@ function EntryForm({ cards, bens, ativos, defaultDate, saques, taxedSaques, taxR
   const taxText = taxTouched ? tax : suggested > 0 ? toInput(suggested) : "";
   const taxCents = taxText.trim() ? parseMoney(taxText) : 0;
   const netCents = cents && cents > 0 && taxCents && taxCents > 0 && taxCents < cents ? cents - taxCents : null;
+  // Desconto, juros e taxa só existem no à vista, e não em aporte, compra de bem e afins (que têm o próprio caminho).
+  const adjustShown = mode === "avista" && adjustable(category) && !saqueMode;
 
   function pickSaque(id: string) {
     setSaqueId(id);
@@ -188,12 +200,15 @@ function EntryForm({ cards, bens, ativos, defaultDate, saques, taxedSaques, taxR
     if (!isDate(date)) next.date = "Escolha uma data.";
     if (saqueMode && taxCents === null) next.tax = "Informe o imposto, como 50,00, ou deixe em branco.";
     else if (saqueMode && taxCents && cents && taxCents >= cents) next.tax = "O imposto precisa ser menor que a retirada.";
+    const read = adjustShown && adjOpen ? readAdjust(adjText, kind, cents && cents > 0 ? cents : null) : null;
+    setAdjErrors(read?.errors ?? {});
     setErrors(next);
     if (next.description) return void descRef.current?.focus();
     if (next.amount) return void amountRef.current?.focus();
     if (next.count) return void countRef.current?.focus();
     if (next.date) return void dateRef.current?.focus();
     if (next.tax) return;
+    if (read && Object.keys(read.errors).length > 0) return;
     // A retirada que veio de um saque do Trading já aconteceu: ela e o imposto entram pagos, no dia escolhido.
     const paid: Record<number, string> = saque ? { 1: date } : {};
     const list: Titulo[] = [
@@ -213,6 +228,8 @@ function EntryForm({ cards, bens, ativos, defaultDate, saques, taxedSaques, taxR
         asset: category === "manutencao" && asset ? asset : undefined,
         ativoId: isAporte && ativoId ? ativoId : undefined,
         saqueId: saque?.id,
+        // O ajuste do à vista mora na parcela 1.
+        exceptions: adjustOf(read?.adj) ? { 1: adjustFields(read?.adj) } : undefined,
       },
     ];
     if (saqueMode && taxCents && taxCents > 0) {
@@ -376,6 +393,19 @@ function EntryForm({ cards, bens, ativos, defaultDate, saques, taxedSaques, taxR
         <p className="label -mt-2 text-body" aria-live="polite">
           Entram {brlc(cents as number)}, saem {brlc(taxCents as number)} de imposto: líquido no caixa {brlc(netCents)}.
         </p>
+      )}
+
+      {adjustShown && (
+        <AdjustBlock
+          kind={kind}
+          base={cents && cents > 0 ? cents : null}
+          open={adjOpen}
+          setOpen={setAdjOpen}
+          text={adjText}
+          setText={setAdjText}
+          errors={adjErrors}
+          clearError={(key) => setAdjErrors((e) => ({ ...e, [key]: undefined }))}
+        />
       )}
 
       <Group label="Como">

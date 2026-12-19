@@ -564,6 +564,7 @@ export function FinanceView({
         <SummaryTab
           rows={rows}
           monthRows={monthRows}
+          parcelas={parcelas}
           dre={dre}
           month={month}
           today={today}

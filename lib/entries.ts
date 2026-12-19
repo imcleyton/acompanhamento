@@ -9,7 +9,10 @@
 
 import { addMonths, type ISODate } from "./dates";
 import {
+  adjustFields,
+  adjustable,
   titleParcelas,
+  type Adjust,
   type Card,
   type Exception,
   type Financiamento,
@@ -55,6 +58,8 @@ export type EntryValues = {
   cardId?: string;
   asset?: string;
   ativoId?: string;
+  /** Desconto, juros e taxa deste pagamento. Só vale no lançamento à vista e em "só esta parcela" ou "só este mês". */
+  adj?: Adjust;
 };
 
 /** O jeito que de fato vale: à vista é sempre o lançamento todo, e "este e os próximos" no primeiro mês é o mesmo que todos. */
@@ -73,6 +78,20 @@ const pick = <T>(map: Record<number, T> | undefined, keep: (n: number) => boolea
   return out;
 };
 const orNone = <T>(m: Record<number, T>) => (Object.keys(m).length ? m : undefined);
+
+/** Põe (ou tira, se `adj` é vazio) o desconto, os juros e a taxa da exceção do pagamento `n`, sem mexer no resto dela. */
+function withAdjust(
+  map: Record<number, Exception> | undefined,
+  n: number,
+  adj: Partial<Adjust> | undefined,
+): Record<number, Exception> | undefined {
+  const out: Record<number, Exception> = { ...(map ?? {}) };
+  const { discount: _d, interest: _i, fee: _f, ...rest } = out[n] ?? {};
+  const next: Exception = { ...rest, ...adjustFields(adj) };
+  if (Object.keys(next).length) out[n] = next;
+  else delete out[n];
+  return orNone(out);
+}
 
 /** Os campos que dependem da categoria: o bem só vale em manutenção e o ativo só em aporte. */
 const byCategory = (category: string, v: Pick<EntryValues, "asset" | "ativoId">) => ({
@@ -113,6 +132,8 @@ export function editTitulo(
       // A regra nova vale para todos os meses: as mudanças "a partir de" que existiam saem. Os meses ajustados um a um ficam.
       steps: undefined,
     };
+    // À vista é o único tipo em que o lançamento todo tem ajuste: ele vive na parcela 1.
+    if (t.mode === "avista") next.exceptions = withAdjust(next.exceptions, 1, adjustable(v.category) ? v.adj : undefined);
     return list.map((x) => (x.id === t.id ? next : x));
   }
 
@@ -127,6 +148,7 @@ export function editTitulo(
     if (v.owner !== base.owner) ex.owner = v.owner;
     if (v.cents !== base.cents) ex.cents = v.cents;
     if (!t.cardId && v.date !== base.due) ex.due = v.date;
+    if (adjustable(v.category)) Object.assign(ex, adjustFields(v.adj));
     const exceptions = { ...(clean.exceptions ?? {}) };
     if (Object.keys(ex).length) exceptions[at.n] = ex;
     return list.map((x) => (x.id === t.id ? { ...t, exceptions: orNone(exceptions) } : x));
@@ -146,7 +168,9 @@ export function editTitulo(
     },
   };
   // O mês editado ganha o valor novo; o ajuste que ele tinha sai. Os dos meses seguintes ficam.
-  const exceptions = orNone(pick(t.exceptions, (k) => k !== at.n));
+  // Só o desconto, os juros e a taxa daquele mês (o que de fato aconteceu naquele pagamento) continuam com ele.
+  const kept = adjustable(v.category) ? adjustFields(t.exceptions?.[at.n]) : undefined;
+  const exceptions = withAdjust(orNone(pick(t.exceptions, (k) => k !== at.n)), at.n, kept);
   return list.map((x) => (x.id === t.id ? { ...t, steps, exceptions } : x));
 }
 

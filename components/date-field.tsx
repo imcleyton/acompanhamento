@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useAgenda } from "./agenda-store";
+import { useMoneyToday } from "./money-today";
 import { Popover } from "./popover";
 import { addDays, addMonths, weekday, type ISODate } from "@/lib/dates";
 import {
@@ -80,7 +81,8 @@ function Shell({
   "aria-describedby": ariaDescribedBy,
   ref,
 }: Common & { kind: Kind; value: string; onChange: (v: string) => void; min?: string; max?: string }) {
-  const { today } = useAgenda();
+  const { today: roadmapToday } = useAgenda();
+  const today = useMoneyToday() ?? roadmapToday;
   const uid = useId();
   const input = useRef<HTMLInputElement>(null);
   const shell = useRef<HTMLDivElement>(null);

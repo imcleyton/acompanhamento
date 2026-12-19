@@ -5,6 +5,7 @@ import { Card, CardTitle } from "./ui";
 import { formatMonthYear, monthShort } from "@/lib/dates";
 import { brlc, pct } from "@/lib/format";
 import { bensChange, type Bem } from "@/lib/wealth";
+import { AdjustCard } from "./finance-adjust";
 
 const monthLabel = (ym: string) => formatMonthYear(`${ym}-01`);
 const signed = (c: number) => `${c > 0 ? "+" : c < 0 ? "−" : ""}${brlc(Math.abs(c))}`;
@@ -118,6 +119,8 @@ export function DreTab({ parcelas, month, bens }: { parcelas: Parcela[]; month: 
         </div>
       </Card>
 
+      <AdjustCard parcelas={parcelas} month={month} />
+
       <Card>
         <CardTitle title="Últimos seis meses" hint="resultado por competência" />
         <div className="overflow-x-auto">
@@ -160,8 +163,9 @@ export function DreTab({ parcelas, month, bens }: { parcelas: Parcela[]; month: 
 
       <p className="label">
         Competência: cada parcela do cartão, do seguro ou do financiamento entra no mês dela. Do financiamento, só os juros são despesa.
-        Aporte, principal pago e compra de bem ficam fora do resultado e mudam o patrimônio. A variação dos bens (depreciação ou
-        valorização) vem da taxa fixa de cada bem em Patrimônio e não mexe no caixa.
+        Desconto, juros e taxa de um pagamento entram uma vez só: o desconto abate a própria categoria e os juros e a taxa de uma conta a
+        pagar vão para Despesas financeiras (Tarifas e juros). Aporte, principal pago e compra de bem ficam fora do resultado e mudam o
+        patrimônio. A variação dos bens (depreciação ou valorização) vem da taxa fixa de cada bem em Patrimônio e não mexe no caixa.
       </p>
     </div>
   );

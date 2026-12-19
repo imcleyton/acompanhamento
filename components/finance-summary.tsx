@@ -2,7 +2,8 @@
 
 import { Card, CardTitle, Kpi, Progress } from "./ui";
 import { CashItem } from "./finance-accounts";
-import { cashSummary, outlook, upcoming, type CashRow, type Dre } from "@/lib/finance";
+import { cashSummary, outlook, upcoming, type CashRow, type Dre, type Parcela } from "@/lib/finance";
+import { AdjustCard } from "./finance-adjust";
 import { addDays, formatMonthYear, formatShort, monthName, monthShort, type ISODate } from "@/lib/dates";
 import { brl, brlc, pct } from "@/lib/format";
 
@@ -10,6 +11,7 @@ import { brl, brlc, pct } from "@/lib/format";
 export function SummaryTab({
   rows,
   monthRows,
+  parcelas,
   dre,
   month,
   today,
@@ -19,6 +21,7 @@ export function SummaryTab({
 }: {
   rows: CashRow[];
   monthRows: CashRow[];
+  parcelas: Parcela[];
   dre: Dre;
   month: string;
   today: ISODate;
@@ -66,18 +69,21 @@ export function SummaryTab({
         )}
       </Card>
 
-      <Card className="col-span-12 self-start lg:col-span-5">
-        <CardTitle title="Reserva de emergência" hint={`meta de ${brl(reserve.target)}`} />
-        <p className="num">{brl(reserve.current)}</p>
-        <p className="mt-1 text-body">{pct(reservePct)} da meta</p>
-        <div className="mt-4">
-          <Progress value={reservePct} label="Reserva em relação à meta" />
-        </div>
-        <p className="mt-4 text-sm text-body">
-          Aportes em {monthName(`${month}-01`)}: <span className="text-ink">{brlc(aporte)}</span>. Aporte não é despesa: sai do caixa e
-          entra no patrimônio.
-        </p>
-      </Card>
+      <div className="col-span-12 grid gap-4 self-start lg:col-span-5">
+        <Card>
+          <CardTitle title="Reserva de emergência" hint={`meta de ${brl(reserve.target)}`} />
+          <p className="num">{brl(reserve.current)}</p>
+          <p className="mt-1 text-body">{pct(reservePct)} da meta</p>
+          <div className="mt-4">
+            <Progress value={reservePct} label="Reserva em relação à meta" />
+          </div>
+          <p className="mt-4 text-sm text-body">
+            Aportes em {monthName(`${month}-01`)}: <span className="text-ink">{brlc(aporte)}</span>. Aporte não é despesa: sai do caixa e
+            entra no patrimônio.
+          </p>
+        </Card>
+        <AdjustCard parcelas={parcelas} month={month} />
+      </div>
 
       <Card className="col-span-12">
         <CardTitle title="Saídas já previstas" hint="fixas, parcelas e financiamentos lançados" />

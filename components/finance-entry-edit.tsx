@@ -6,12 +6,15 @@ import { categoryOptions } from "./finance-dialogs";
 import { Dialog, Field, FormFrame, Group } from "./dialog";
 import {
   HORIZON,
+  adjustable,
+  baseCents,
   faturaDue,
   firstFaturaMonth,
   owners,
   parseMoney,
   splitCents,
   titleParcelas,
+  type AdjustErrors,
   type Card,
   type Owner,
   type Parcela,
@@ -26,6 +29,7 @@ import { Select } from "./select";
 import { DateField } from "./date-field";
 import { MoneyInput } from "./money-input";
 import { moneyText } from "@/lib/money-mask";
+import { AdjustBlock, adjustToText, readAdjust, type AdjustText } from "./finance-adjust";
 
 export type EditTarget = { tituloId: string; n: number };
 
@@ -92,6 +96,10 @@ function EditForm({ t, p, cards, bens, ativos, onClose, onSave, onDelete }: Prop
   const [ativoId, setAtivoId] = useState(t.ativoId ?? "");
   const [cardId, setCardId] = useState(t.cardId ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Desconto, juros e taxa deste pagamento (a conta à vista, ou só esta parcela ou só este mês).
+  const [adjOpen, setAdjOpen] = useState(!!p.adj);
+  const [adjText, setAdjText] = useState<AdjustText>(() => adjustToText(p.adj));
+  const [adjErrors, setAdjErrors] = useState<AdjustErrors>({});
   const [errors, setErrors] = useState<Errors>({});
   const refs = {
     description: useRef<HTMLInputElement>(null),
@@ -106,7 +114,7 @@ function EditForm({ t, p, cards, bens, ativos, onClose, onSave, onDelete }: Prop
     const h = effectiveScope(t, p.n, s);
     const dateOf = t.cardId ? occurrenceDate(t, p.n) : p.due;
     return {
-      amount: toInput(h === "todas" ? t.cents : p.cents),
+      amount: toInput(h === "todas" ? t.cents : baseCents(p)),
       date: h === "esta" ? p.due : h === "proximas" ? dateOf : t.start,
       count: String(t.count),
     };
@@ -132,6 +140,7 @@ function EditForm({ t, p, cards, bens, ativos, onClose, onSave, onDelete }: Prop
   const isAporte = t.kind === "pagar" && (category === "aporte-reserva" || category === "aporte-investimento");
   const ativoOptions = ativos.filter((a) => (category === "aporte-reserva" ? a.purpose === "reserva" : a.purpose !== "reserva"));
   const cents = parseMoney(amount);
+  const adjustShown = adjustable(category) && (t.mode === "avista" || how === "esta");
   const n = Number(count);
   const minCount = Math.max(2, t.from, paidCount);
   const validCount = Number.isInteger(n) && n >= minCount && n <= 60;
@@ -178,11 +187,14 @@ function EditForm({ t, p, cards, bens, ativos, onClose, onSave, onDelete }: Prop
       next.count =
         minCount > 2 ? `Use de ${minCount} a 60 parcelas: já há parcelas pagas até a ${paidCount || t.from}.` : "Use de 2 a 60 parcelas.";
     if (showDate && !isDate(date)) next.date = "Escolha uma data.";
+    const read = adjustShown && adjOpen ? readAdjust(adjText, t.kind, cents && cents > 0 ? cents : null) : null;
+    setAdjErrors(read?.errors ?? {});
     setErrors(next);
     if (next.description) return void refs.description.current?.focus();
     if (next.amount) return void refs.amount.current?.focus();
     if (next.count) return void refs.count.current?.focus();
     if (next.date) return void refs.date.current?.focus();
+    if (read && Object.keys(read.errors).length > 0) return;
     onSave(scope, {
       description: description.trim(),
       category,
@@ -193,6 +205,7 @@ function EditForm({ t, p, cards, bens, ativos, onClose, onSave, onDelete }: Prop
       cardId: editsCard ? cardId : t.cardId,
       asset,
       ativoId,
+      adj: read?.adj,
     });
     onClose();
   }
@@ -366,6 +379,19 @@ function EditForm({ t, p, cards, bens, ativos, onClose, onSave, onDelete }: Prop
           }}
         />
       </Field>
+
+      {adjustShown && (
+        <AdjustBlock
+          kind={t.kind}
+          base={cents && cents > 0 ? cents : null}
+          open={adjOpen}
+          setOpen={setAdjOpen}
+          text={adjText}
+          setText={setAdjText}
+          errors={adjErrors}
+          clearError={(key) => setAdjErrors((e) => ({ ...e, [key]: undefined }))}
+        />
+      )}
 
       {showCount && (
         <Field

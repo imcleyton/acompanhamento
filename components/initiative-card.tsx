@@ -254,7 +254,7 @@ function EpicBlock({
   );
 }
 
-function GoalTaskRow({
+export function GoalTaskRow({
   task: t,
   onSet,
   onPlan,

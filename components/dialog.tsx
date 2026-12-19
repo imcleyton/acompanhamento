@@ -14,17 +14,21 @@ export function Dialog({
   onClose,
   title,
   wide = false,
+  readable = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   wide?: boolean;
+  /** Janela só para ler (detalhes): abre também numa tela só de ver. Os botões de mudar de dentro dela é que pedem permissão. */
+  readable?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   // Em uma tela só de ver, nenhuma janela de formulário abre: quem tentou recebe o aviso.
-  const { readonly, blocked } = useScreenAccess();
+  const { readonly: screenReadonly, blocked } = useScreenAccess();
+  const readonly = screenReadonly && !readable;
 
   useEffect(() => {
     const d = ref.current;

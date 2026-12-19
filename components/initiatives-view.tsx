@@ -8,6 +8,7 @@ import { Card, PillarTag, Progress, StatusChip } from "./ui";
 import { Choice } from "./choice";
 import { FilterSelect } from "./filter-select";
 import { InitiativeCard, RewardChip, type CardActions } from "./initiative-card";
+import { EpicModal, QuarterBoard, YearTimeline } from "./initiatives-macro";
 import {
   EditEpicDialog,
   EditGoalDialog,
@@ -55,7 +56,7 @@ import { OwnerChip } from "./avatar";
 import { useNameOf } from "./profile-provider";
 import { newId } from "@/lib/ids";
 
-type View = "iniciativas" | "prazo";
+type View = "iniciativas" | "ano" | "trimestres" | "prazo";
 type QuarterFilter = "1" | "2" | "3" | "4" | "ano";
 /** "meus" = as minhas e as da casa (as compartilhadas), que é o padrão de cada pessoa. */
 type OwnerFilter = "meus" | Person | "Todos";
@@ -70,7 +71,9 @@ type Dlg =
   | null;
 
 const views: { value: View; label: string }[] = [
-  { value: "iniciativas", label: "Iniciativas" },
+  { value: "iniciativas", label: "Lista" },
+  { value: "ano", label: "Ano" },
+  { value: "trimestres", label: "Trimestres" },
   { value: "prazo", label: "Épicos por prazo" },
 ];
 const quarters: { value: QuarterFilter; label: string }[] = [
@@ -150,6 +153,11 @@ export function InitiativesView() {
     ),
   );
   const [dlg, setDlg] = useState<Dlg>(null);
+  // O épico aberto na janela de detalhes (clicado na linha do ano ou no quadro). Fica à parte de `dlg`: as janelas de
+  // editar e de adicionar abrem por cima e, ao fechar, a janela do épico volta.
+  const [epicModal, setEpicModal] = useState<{ initiativeId: string; epicId: string } | null>(null);
+  const dlgNow = useRef<Dlg>(null);
+  dlgNow.current = dlg;
   const [notice, setNotice] = useState("");
   // O que desfaz a última exclusão ou edição, enquanto o aviso dela está na tela.
   const [undo, setUndo] = useState<{ run: () => void } | null>(null);
@@ -185,7 +193,9 @@ export function InitiativesView() {
     };
   }
 
-  const range = quarter === "ano" ? { from: `${year}-01-01`, to: `${year}-12-31` } : quarterRange(year, Number(quarter) as Quarter);
+  // A linha do ano e o quadro por trimestre mostram o ano inteiro: o filtro de trimestre só vale na lista e nos épicos por prazo.
+  const wide = view === "ano" || view === "trimestres";
+  const range = quarter === "ano" || wide ? { from: `${year}-01-01`, to: `${year}-12-31` } : quarterRange(year, Number(quarter) as Quarter);
 
   // Filtros que valem nas duas visões: responsável, pilar, prioridade e trimestre.
   const ownerMatches = (i: Initiative) => owner === "Todos" || (owner === "meus" ? i.owner === viewer || i.shared : i.owner === owner);
@@ -213,8 +223,9 @@ export function InitiativesView() {
     { total: 0, won: 0 },
   );
 
-  const dirty = owner !== "meus" || quarter !== defaultQuarter || pillar !== "Todos" || priority !== "Todos" || status !== "Todos";
-  const subtitle = quarter === "ano" ? `Ano de ${year}` : quarterLabel(year, Number(quarter) as Quarter);
+  const dirty =
+    owner !== "meus" || (!wide && quarter !== defaultQuarter) || pillar !== "Todos" || priority !== "Todos" || status !== "Todos";
+  const subtitle = quarter === "ano" || wide ? `Ano de ${year}` : quarterLabel(year, Number(quarter) as Quarter);
 
   function reset() {
     setSaved({ owner: "meus", pillar: "Todos", priority: "Todos", status: "Todos" });
@@ -321,7 +332,8 @@ export function InitiativesView() {
       reset();
       if (!ownerMatches(i)) setOwner("Todos");
     }
-    setView("iniciativas");
+    // Nas visões do ano e dos trimestres a iniciativa nova já aparece (na lista "sem épicos"), com o botão de adicionar épico.
+    if (view === "prazo") setView("iniciativas");
     setExpanded((o) => ({ ...o, [i.id]: true }));
     say(`Iniciativa criada para ${nameOf(i.owner)}. Adicione o primeiro épico.`);
   }
@@ -346,6 +358,43 @@ export function InitiativesView() {
       ? (dialogInitiative?.epics.find((e) => e.id === dlg.epicId) ?? null)
       : null;
   const dialogGoal = dlg?.kind === "plan" || dlg?.kind === "editGoal" ? (dialogEpic?.tasks.find((t) => t.id === dlg.goalId) ?? null) : null;
+
+  const modalInitiative = epicModal ? (items.find((i) => i.id === epicModal.initiativeId) ?? null) : null;
+  const modalEpic = epicModal ? (modalInitiative?.epics.find((e) => e.id === epicModal.epicId) ?? null) : null;
+  // Se o épico deixou de existir (foi excluído, ou o Desfazer tirou o que tinha acabado de ser criado), a janela dele se fecha.
+  useEffect(() => {
+    if (epicModal && !modalEpic) setEpicModal(null);
+  }, [epicModal, modalEpic]);
+  const openEpic = (initiativeId: string, epicId: string) => setEpicModal({ initiativeId, epicId });
+
+  const noticeBody = (
+    <>
+      {notice}
+      {undo && (
+        <>
+          {" "}
+          <button
+            type="button"
+            className="rounded-md text-accent hover:underline"
+            onClick={() => {
+              undo.run();
+              say("Desfeito.", undefined, false);
+            }}
+          >
+            Desfazer
+          </button>
+        </>
+      )}
+      {notice && toAgenda && (
+        <>
+          {" "}
+          <Link href="/agenda" className="text-accent hover:underline">
+            Abrir a Agenda
+          </Link>
+        </>
+      )}
+    </>
+  );
 
   /** Cria na Agenda as sessões planejadas a partir de uma meta: do dono da iniciativa, no pilar dela. */
   function plan(input: PlanInput) {
@@ -386,7 +435,7 @@ export function InitiativesView() {
 
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
         <Choice label="Visualização" value={view} onChange={setView} options={views} />
-        <Choice label="Trimestre" value={quarter} onChange={setQuarter} options={quarters} />
+        {!wide && <Choice label="Trimestre" value={quarter} onChange={setQuarter} options={quarters} />}
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:ml-auto">
           <span className="label">Responsável</span>
           <Choice
@@ -425,30 +474,7 @@ export function InitiativesView() {
       </div>
 
       <p role="status" className={notice ? "label mb-4 text-body" : "sr-only"}>
-        {notice}
-        {undo && (
-          <>
-            {" "}
-            <button
-              type="button"
-              className="rounded-md text-accent hover:underline"
-              onClick={() => {
-                undo.run();
-                say("Desfeito.", undefined, false);
-              }}
-            >
-              Desfazer
-            </button>
-          </>
-        )}
-        {notice && toAgenda && (
-          <>
-            {" "}
-            <Link href="/agenda" className="text-accent hover:underline">
-              Abrir a Agenda
-            </Link>
-          </>
-        )}
+        {noticeBody}
       </p>
 
       <Card className="mb-4">
@@ -459,7 +485,38 @@ export function InitiativesView() {
         </dl>
       </Card>
 
-      {view === "iniciativas" ? (
+      {view === "ano" || view === "trimestres" ? (
+        listed.length === 0 ? (
+          <Empty
+            dirty={dirty}
+            onReset={reset}
+            text={
+              items.length === 0
+                ? "Você ainda não tem iniciativas. Crie a primeira para começar o ano."
+                : "Nenhuma iniciativa com esses filtros."
+            }
+            create={() => setDlg({ kind: "initiative" })}
+          />
+        ) : view === "ano" ? (
+          <YearTimeline
+            ranked={listed}
+            year={year}
+            today={today}
+            showOwner={owner === "Todos" || owner === "meus"}
+            onOpen={openEpic}
+            onAddEpic={actions.addEpic}
+          />
+        ) : (
+          <QuarterBoard
+            ranked={listed}
+            year={year}
+            today={today}
+            showOwner={owner === "Todos" || owner === "meus"}
+            onOpen={openEpic}
+            onAddEpic={actions.addEpic}
+          />
+        )
+      ) : view === "iniciativas" ? (
         listed.length === 0 ? (
           <Empty
             dirty={dirty}
@@ -499,6 +556,19 @@ export function InitiativesView() {
         <EpicsByDeadline rows={epicRows} today={today} showOwner={owner === "Todos" || owner === "meus"} />
       )}
 
+      <EpicModal
+        open={!!epicModal && !dlg}
+        onClose={() => {
+          // Ao abrir uma janela por cima, esta se fecha para dar lugar e avisa que fechou: aí ela não deve ser esquecida.
+          if (!dlgNow.current) setEpicModal(null);
+        }}
+        initiative={modalInitiative}
+        epic={modalEpic}
+        today={today}
+        actions={actions}
+        onGo={(epicId) => epicModal && setEpicModal({ initiativeId: epicModal.initiativeId, epicId })}
+        notice={notice ? noticeBody : null}
+      />
       <NewInitiativeDialog
         open={dlg?.kind === "initiative"}
         onClose={() => setDlg(null)}
